@@ -46,6 +46,7 @@ category = "deprecated"
 plan = "ring: deprecated APIs"
 crate = "ring"
 names = ["public_modulus_len"]
+owner = ["ring::KeyPair"]
 requires_import = ["ring"]
 message = "`RsaKeyPair::public_modulus_len()` is deprecated."
 suggestion = "key_pair.public().modulus_len()"

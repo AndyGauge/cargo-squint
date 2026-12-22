@@ -1,0 +1,22 @@
+[package]
+name = "cargo-modernize-ra"
+version = "0.1.0"
+description = "Type-aware resolver for cargo-modernize, built on rust-analyzer's ra_ap crates"
+edition.workspace = true
+license.workspace = true
+publish = false
+# rust-version is not inherited: the ra_ap crates track recent stable Rust, and this
+# crate is kept separate so cargo-modernize itself keeps its MSRV.
+
+[dependencies]
+anyhow = "1"
+cargo-modernize = { path = "../cargo-modernize" }
+# All ra_ap crates are published together weekly with no semver; pin them to one release.
+ra_ap_hir = "=0.0.373"
+ra_ap_ide_db = "=0.0.373"
+ra_ap_load-cargo = "=0.0.373"
+ra_ap_project_model = "=0.0.373"
+ra_ap_syntax = "=0.0.373"
+ra_ap_vfs = "=0.0.373"
+ra_ap_paths = "=0.0.373"
+ra_ap_proc_macro_api = "=0.0.373"

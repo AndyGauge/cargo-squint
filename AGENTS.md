@@ -22,11 +22,16 @@ modernize/                              # workspace root
     src/scan.rs                         # syn-based parsing, path resolution, PATTERNS
     src/rewrite.rs                      # structural detectors and span-based rewrites
     src/legacy.rs                       # detectors for idioms older than Rust 1.50 (walk/* rules)
+    src/resolve.rs                      # Resolver trait + refine(): confirm/drop method findings by `owner`
     src/fix.rs                          # apply fixes in passes, cargo check verification, revert
     src/report.rs                       # human / plans / json output, --explain
     rules/*.toml                        # built-in rule packs (std, rand, ring, chrono, upgrades, deprecated, edition, rusty, walk, maintenance, ecosystem, features)
     tests/cli.rs                        # CLI integration tests
     tests/fixtures/                     # legacy/modern fixture pairs for rule validation
+
+  cargo-modernize-ra/                   # spike: type-aware Resolver on rust-analyzer (ra_ap_* =0.0.373, needs Rust 1.98)
+    src/lib.rs                          # RaResolver: loads the workspace, resolves method owners at finding spans
+    src/main.rs                         # cargo-modernize-ra [DIR]: scan, refine, print confirmed/dropped + timings
 
   modernize-ecosystem/                  # generates rules/ecosystem.toml (latest versions, RustSec status, successors)
     Cargo.toml
@@ -75,7 +80,7 @@ cargo run -p modernize-ecosystem
 ## Key architecture facts
 
 ### Rules are data, not code
-Built-in rule packs live in `cargo-modernize/rules/*.toml`. Each rule has: `id`, `kind`, `category`, `message`, `level`, `plan`, `crate`/`version`, `paths`/`names`, `since_rust`, and optional auto-fix fields (`rename`, `replace_with`, `replace_call`, `drop_prefix`, `remove_use`, `fix` = safe/dangerous). Project rules can go in a `.modernize` file (cascades like `.editorconfig`) or be passed with `--rules FILE`.
+Built-in rule packs live in `cargo-modernize/rules/*.toml`. Each rule has: `id`, `kind`, `category`, `message`, `level`, `plan`, `crate`/`version`, `paths`/`names`, `since_rust`, `owner` (method rules: `crate::Type`/`crate::Trait` that defines the method, checked by a type-aware resolver), and optional auto-fix fields (`rename`, `replace_with`, `replace_call`, `drop_prefix`, `remove_use`, `fix` = safe/dangerous). Project rules can go in a `.modernize` file (cascades like `.editorconfig`) or be passed with `--rules FILE`.
 
 Rule `kind` values: `path`, `method`, `macro`, `attribute`, `extern-crate`, `dependency`, `edition`, `pattern`, `feature-gate`, `ecosystem`.
 

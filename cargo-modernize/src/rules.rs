@@ -158,6 +158,11 @@ pub struct Rule {
     /// The file must import something under one of these paths (keeps method rules precise).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires_import: Vec<String>,
+    /// For method rules: where the method is defined, as `crate::Type` or `crate::Trait`
+    /// (`rand::Rng`, `std::Error`; `std`, `core` and `alloc` are interchangeable). A
+    /// type-aware resolver drops matches whose receiver resolves elsewhere.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub owner: Vec<String>,
     /// Names to skip (for `extern-crate`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude: Vec<String>,

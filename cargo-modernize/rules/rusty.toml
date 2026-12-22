@@ -352,6 +352,7 @@ category = "idiom"
 plan = "Deprecated std APIs"
 level = "warn"
 names = ["trim_left", "trim_left_matches"]
+owner = ["std::str"]
 message = "`trim_left`/`trim_left_matches` are deprecated (1.33). Use `trim_start`/`trim_start_matches`."
 suggestion = "s.trim_start()"
 
@@ -364,6 +365,7 @@ category = "idiom"
 plan = "Deprecated std APIs"
 level = "warn"
 names = ["trim_right", "trim_right_matches"]
+owner = ["std::str"]
 message = "`trim_right`/`trim_right_matches` are deprecated (1.33). Use `trim_end`/`trim_end_matches`."
 suggestion = "s.trim_end()"
 

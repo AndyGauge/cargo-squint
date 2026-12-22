@@ -309,6 +309,7 @@ kind = "method"
 category = "idiom"
 plan = "Deprecated std APIs"
 names = ["description", "cause"]
+owner = ["std::Error"]
 requires_import = ["std::error::Error", "std::error"]
 message = "`Error::description` / `Error::cause` are deprecated. Use `Display` (`to_string()`) and `Error::source()`."
 
