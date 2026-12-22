@@ -41,6 +41,7 @@ cargo modernize --min-level warn      # hide opinions
 cargo modernize --fail-on warn        # CI: exit 2 on warn or deny (default: deny only)
 cargo modernize --explain rusty/let-else   # rationale + real-world before/after
 cargo modernize --format json         # for tools and agents
+cargo modernize --typed               # check method and symbol rules against real types (see below)
 cargo modernize --list-rules
 ```
 
@@ -101,9 +102,61 @@ root = true                     # ignore everything configured above this folder
 "*" = "off"
 ```
 
-A `.modernize` can also define project rules (`[[rule]]` tables, same schema as the built-in packs),
-which apply only to that folder and below. Findings for APIs that are only on the **beta**
-channel are shown, but capped at `suggest` until they reach stable.
+Findings for APIs that are only on the **beta** channel are shown, but capped at `suggest` until
+they reach stable.
+
+### Project rules
+
+A `.modernize` can also define rules (`[[rule]]` tables, same schema as the built-in packs). They
+cascade like levels: a rule applies in its folder and below, a deeper `.modernize` that defines the
+same `id` replaces it there (built-in rules included), and `root = true` hides the rules of the
+folders above.
+
+Name the exact item you mean with `kind = "symbol"`: a method of a trait or type, a free function,
+a constant. Paths start with the crate (`crate::` for your own). Modules in between may be left out,
+so `rand::Rng::gen` matches `rand::rng::Rng::gen`; spell more of the path to be stricter.
+
+```toml
+# Deprecate a method of your own trait
+[[rule]]
+id = "store/fetch"
+kind = "symbol"
+category = "deprecated"
+symbol = "crate::store::Backend::fetch"     # or a list
+rename = "fetch_async"                      # optional fix
+message = "`Backend::fetch` blocks; use `fetch_async`."
+
+# Prefer one variant for an argument (0-based, as written: `a.store(v, order)`)
+[[rule]]
+id = "atomics/seqcst"
+kind = "symbol"
+category = "idiom"
+level = "warn"
+symbol = "std::sync::atomic::AtomicBool::store"
+argument = 1
+prefer = "std::sync::atomic::Ordering::SeqCst"   # flags any other `Ordering`; the fix uses this
+# values = ["std::sync::atomic::Ordering::Relaxed"]   # or flag only these
+message = "Store `READY` with `SeqCst`."
+
+# Prefer one value for an attribute's `key = value`
+[[rule]]
+id = "serde/camel"
+kind = "attribute"
+category = "idiom"
+names = ["serde"]
+argument = "rename_all"
+values = ["snake_case"]
+prefer = "camelCase"
+message = "API types are camelCase."
+```
+
+Without types, a symbol rule matches by name where the file spells out the path or names the owner
+(`Backend`, `AtomicBool`) and can reach the crate, so a `Cache::fetch` in a file that also uses
+`Backend` is a false positive, and a call through a type alias or generic that never names the
+trait is missed. `--typed` settles both: every match must resolve to that exact item (and argument
+value). It asks a running `cargo-modernize-lsp` for the workspace, or else starts
+`cargo-modernize-ra` (`cargo install --path cargo-modernize-ra`; needs Rust 1.98) and keeps it for
+the whole run. Each finding then says what it resolved to.
 
 ## How it works
 
@@ -156,7 +209,7 @@ Add your own in a `.modernize` file (scoped to its folder) or with `--rules FILE
 
 ## Limitations
 
-- No type information: `method` rules match by name in files that import the crate, gated by version. Structural `pattern` detectors match syntax only. For example, `rusty/is-some-and` can't tell `Option::map_or` from another type's `map_or`. That's one reason they're opinions.
+- No type information by default: `method` and `symbol` rules match by name, gated by imports and version; `--typed` checks them against real types with rust-analyzer. Structural `pattern` detectors always match syntax only. For example, `rusty/is-some-and` can't tell `Option::map_or` from another type's `map_or`. That's one reason they're opinions.
 - Paths, macros, and attributes are resolved precisely through imports, but not through glob imports.
 - Bodies of macros that aren't expression lists or statements (e.g. `lazy_static! { static ref … }`) aren't scanned.
 - Files that fail to parse (old syntax such as bare `Fn()` trait objects) and nested crates that aren't workspace members are skipped. Every run says how much: the last line of the `plans` and `human` output, and `coverage` in `--format json` (files and lines scanned and skipped, `skipped_pct`, the skipped files with their error, `unanalyzed_crates`).

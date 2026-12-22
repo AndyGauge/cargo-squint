@@ -1,4 +1,6 @@
 //! `cargo-modernize-ra [DIR] [--no-shared] [--no-build-scripts] [--no-proc-macros] [--threads N]`
+//! `cargo-modernize-ra --stdio DIR`: answer `cargo_modernize::remote` requests on stdin
+//! (what `cargo modernize --typed` starts when no language server is running).
 //!
 //! Scan like `cargo modernize` in typed mode, then confirm or drop method findings with
 //! rust-analyzer, printing each verdict and how long each step took. A running
@@ -16,15 +18,21 @@ fn main() -> Result<()> {
     let mut dir = PathBuf::from(".");
     let mut options = Options::default();
     let mut use_shared = true;
+    let mut stdio = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--no-shared" => use_shared = false,
+            "--stdio" => stdio = true,
             "--no-build-scripts" => options.build_scripts = false,
             "--no-proc-macros" => options.proc_macros = false,
             "--threads" => options.threads = args.next().context("--threads N")?.parse()?,
             _ => dir = PathBuf::from(arg),
         }
+    }
+
+    if stdio {
+        return serve_stdio(&dir, &options);
     }
 
     let t = Instant::now();
@@ -47,11 +55,21 @@ fn main() -> Result<()> {
     let scanned = t.elapsed();
 
     let queries = resolve::queries(&reports, &ws.root);
-    let labels: Vec<String> = reports
+    let labels: Vec<(String, usize)> = reports
         .iter()
         .flat_map(|r| &r.findings)
         .filter(|f| resolve::needs_resolver(f))
-        .map(|f| format!("{}:{}:{} {}{}", f.file.display(), f.line, f.column, f.rule.id, if f.unconfirmed { " (no import)" } else { "" }))
+        .map(|f| {
+            let label = format!(
+                "{}:{}:{} {}{}",
+                f.file.display(),
+                f.line,
+                f.column,
+                f.rule.id,
+                if f.unconfirmed { " (no import)" } else { "" }
+            );
+            (label, f.resolve_at.len())
+        })
         .collect();
     if queries.is_empty() {
         eprintln!("nothing to resolve; rust-analyzer not loaded\nscan {scanned:?}");
@@ -87,8 +105,11 @@ fn main() -> Result<()> {
         }
     };
 
-    for (label, answer) in labels.iter().zip(&answers) {
-        println!("{label}: {answer:?}");
+    let mut rest = answers.as_slice();
+    for (label, n) in &labels {
+        let (mine, more) = rest.split_at((*n).min(rest.len()));
+        println!("{label}: {mine:?}");
+        rest = more;
     }
     let stats = resolve::apply(&mut reports, answers);
     eprintln!(
@@ -98,5 +119,31 @@ fn main() -> Result<()> {
         stats.dropped,
         stats.unresolved,
     );
+    Ok(())
+}
+
+/// Load rust-analyzer for the workspace at `dir` and answer one request per stdin line,
+/// for the files as they are on disk (synced before each answer: the caller may have
+/// just rewritten them). Declines once Cargo.lock changes; the caller restarts it.
+fn serve_stdio(dir: &std::path::Path, options: &Options) -> Result<()> {
+    use std::io::{BufRead, Write};
+    let root = project::load(Some(&dir.join("Cargo.toml")))?.root;
+    let lock_mtime = || std::fs::metadata(root.join("Cargo.lock")).and_then(|m| m.modified()).ok();
+    let lock = lock_mtime();
+    eprintln!("cargo-modernize-ra: loading rust-analyzer for {}", root.display());
+    let ra = std::cell::RefCell::new(RaResolver::load(&root, options)?);
+    let mut out = std::io::stdout().lock();
+    for line in std::io::stdin().lock().lines() {
+        let reply = shared::answer(&line?, &root, &|queries| {
+            if lock_mtime() != lock {
+                return Err("Cargo.lock changed since cargo-modernize-ra loaded".into());
+            }
+            let mut ra = ra.borrow_mut();
+            ra.sync_from_disk(&root);
+            Ok(ra.resolve(&queries))
+        });
+        out.write_all(reply.as_bytes())?;
+        out.flush()?;
+    }
     Ok(())
 }

@@ -7,3 +7,8 @@ pub fn roll<R: ::rand::Rng>(r: &mut R) -> u8 {
 pub fn other(c: &crate::Codegen) -> u32 {
     c.gen() // expect: none
 }
+
+/// Through an alias: the trait is never named here.
+pub fn via_alias(b: &crate::store::Dyn) -> u32 {
+    b.fetch() // expect: decoys/fetch
+}

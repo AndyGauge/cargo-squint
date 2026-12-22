@@ -7,6 +7,7 @@
 
 use anyhow::Result;
 use cargo_modernize::resolve::{Owner, Query, Resolution, Resolver};
+use ra_ap_hir::HasSource as _;
 use ra_ap_hir::{
     AsAssocItem, AssocItemContainer, Crate, Function, ModuleDef, PathResolution, Semantics, TraitImpls, attach_db,
     crate_def_map,
@@ -208,9 +209,14 @@ fn resolve_token(sema: &Semantics<'_, RootDatabase>, token: SyntaxToken) -> Reso
     let mut result = Resolution::Unknown;
     for token in sema.descend_into_macros_exact(token) {
         match (resolve_one(sema, &token), &mut result) {
-            (Resolution::Function(more), Resolution::Function(owners)) => owners.extend(more),
-            (Resolution::Function(more), result) => *result = Resolution::Function(more),
-            (Resolution::NotAFunction, result @ Resolution::Unknown) => *result = Resolution::NotAFunction,
+            (Resolution::Function { path, owners: more }, Resolution::Function { path: p, owners }) => {
+                owners.extend(more);
+                if p.is_none() {
+                    *p = path;
+                }
+            }
+            (found @ Resolution::Function { .. }, result) => *result = found,
+            (found @ Resolution::Item { .. }, result @ Resolution::Unknown) => *result = found,
             _ => {}
         }
     }
@@ -237,13 +243,45 @@ fn resolve_one(sema: &Semantics<'_, RootDatabase>, token: &SyntaxToken) -> Resol
         }
         match sema.resolve_path(&path) {
             Some(PathResolution::Def(ModuleDef::Function(f))) => Some(f),
-            Some(_) => return Resolution::NotAFunction,
+            Some(PathResolution::Def(def)) => return Resolution::Item { path: canonical(sema.db, def) },
+            Some(_) => return Resolution::Item { path: None },
             None => None,
         }
     } else {
         None
     };
-    func.map_or(Resolution::Unknown, |f| Resolution::Function(owners(sema.db, f)))
+    func.map_or(Resolution::Unknown, |f| function(sema.db, f))
+}
+
+/// A function's resolution: its path if it's free, its owners if it's a method.
+fn function(db: &RootDatabase, func: Function) -> Resolution {
+    match func.as_assoc_item(db) {
+        Some(_) => Resolution::Function { path: None, owners: owners(db, func) },
+        None => Resolution::Function { path: canonical(db, ModuleDef::Function(func)), owners: Vec::new() },
+    }
+}
+
+/// Where `def` is defined, crate first, e.g. `core::sync::atomic::Ordering::Relaxed`.
+fn canonical(db: &RootDatabase, def: ModuleDef) -> Option<String> {
+    if let ModuleDef::EnumVariant(v) = def {
+        // A variant's module is its enum's: go through the enum.
+        let parent = canonical(db, ModuleDef::Adt(v.parent_enum(db).into()))?;
+        return Some(format!("{parent}::{}", v.name(db).as_str()));
+    }
+    let krate = def.module(db)?.krate(db);
+    let path = def.canonical_path(db, krate.edition(db))?;
+    Some(format!("{}::{path}", crate_name(db, krate)))
+}
+
+/// The type alias an impl is written for (`impl AtomicBool {…}` with
+/// `type AtomicBool = Atomic<bool>`): rules name the alias, types only show `Atomic`.
+fn written_alias(db: &RootDatabase, imp: ra_ap_hir::Impl) -> Option<ra_ap_hir::TypeAlias> {
+    let ast::Type::PathType(ty) = imp.source(db)?.value.self_ty()? else { return None };
+    let name = ty.path()?.segment()?.name_ref()?.text().to_string();
+    imp.module(db).scope(db, None).into_iter().find_map(|(n, def)| match def {
+        ra_ap_hir::ScopeDef::ModuleDef(ModuleDef::TypeAlias(alias)) if n.as_str() == name => Some(alias),
+        _ => None,
+    })
 }
 
 /// Build each crate's name resolution (def map) once its dependencies' are built, and its
@@ -326,20 +364,27 @@ fn prime(db: &RootDatabase, scope: &HashSet<base_db::Crate>, threads: usize) {
 
 /// The trait and/or self type that `func` belongs to; none for a free function.
 fn owners(db: &RootDatabase, func: Function) -> Vec<Owner> {
-    let owner = |krate: Crate, name: &str| Owner { krate: crate_name(db, krate), name: name.to_owned() };
+    let owner = |krate: Crate, name: &str, def: Option<ModuleDef>| Owner {
+        krate: crate_name(db, krate),
+        name: name.to_owned(),
+        path: def.and_then(|d| canonical(db, d)),
+    };
     let Some(assoc) = func.as_assoc_item(db) else { return Vec::new() };
     let mut owners = Vec::new();
     match assoc.container(db) {
-        AssocItemContainer::Trait(t) => owners.push(owner(t.module(db).krate(db), t.name(db).as_str())),
+        AssocItemContainer::Trait(t) => owners.push(owner(t.module(db).krate(db), t.name(db).as_str(), Some(t.into()))),
         AssocItemContainer::Impl(i) => {
             if let Some(t) = i.trait_(db) {
-                owners.push(owner(t.module(db).krate(db), t.name(db).as_str()));
+                owners.push(owner(t.module(db).krate(db), t.name(db).as_str(), Some(t.into())));
+            }
+            if let Some(alias) = written_alias(db, i) {
+                owners.push(owner(alias.module(db).krate(db), alias.name(db).as_str(), Some(alias.into())));
             }
             let ty = i.self_ty(db);
             if let Some(adt) = ty.as_adt() {
-                owners.push(owner(adt.module(db).krate(db), adt.name(db).as_str()));
+                owners.push(owner(adt.module(db).krate(db), adt.name(db).as_str(), Some(adt.into())));
             } else if let Some(b) = ty.as_builtin() {
-                owners.push(owner(i.module(db).krate(db), b.name().as_str()));
+                owners.push(owner(i.module(db).krate(db), b.name().as_str(), None));
             }
         }
     }

@@ -448,3 +448,57 @@ fn edition_2018_step_previews_the_cleanup_and_hands_over_after_the_bump() {
     assert!(rules.iter().any(|r| r == "edition/extern-crate") && rules.iter().any(|r| r == "edition/macro-use"), "{rules:?}");
     assert!(!rules.iter().any(|r| r.ends_with("-2015") || r == "walk/edition-2018"), "{rules:?}");
 }
+
+#[test]
+fn project_rules_name_symbols_arguments_and_attribute_values_and_cascade() {
+    let v = run_json(&fixture("project-rules/Cargo.toml"), &[]);
+    let found: Vec<(String, String, u64, String)> = v["packages"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule"] != "edition/2024")
+        .map(|f| {
+            let s = |k: &str| f[k].as_str().unwrap().to_owned();
+            (s("rule"), s("file"), f["line"].as_u64().unwrap(), s("message"))
+        })
+        .collect();
+    let want = |rule: &str, file: &str, line: u64, message: &str| (rule.into(), file.into(), line, message.into());
+    assert_eq!(
+        found,
+        [
+            // Only the `Relaxed` store: not `SeqCst`, not a variable that can't be judged by name.
+            want("shop/seqcst", "src/lib.rs", 11, "`READY` is read across threads: store it with `SeqCst`."),
+            // Not `Cache::fetch` in cache.rs, which never names the trait.
+            want("shop/fetch", "src/lib.rs", 15, "`Backend::fetch` blocks; use `fetch_async`."),
+            want("shop/camel", "src/lib.rs", 18, "API types are camelCase."),
+            // The crate's .modernize replaces the built-in rule of the same id.
+            want("rusty/trim_left", "src/lib.rs", 25, "Shop style: `trim_start`."),
+            // legacy/.modernize redefines the id below it; vendored/ is `root = true`.
+            want("shop/fetch", "src/legacy/mod.rs", 4, "Legacy code: migrate off `Backend::fetch` by Q3."),
+        ]
+    );
+    let fixes: Vec<(String, String)> = v["packages"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["fix"]["edits"].get(0).map(|e| (e["old"].as_str().unwrap().to_owned(), e["new"].as_str().unwrap().to_owned())))
+        .collect();
+    for edit in [("Relaxed", "SeqCst"), ("fetch", "fetch_async"), ("\"snake_case\"", "\"camelCase\"")] {
+        assert!(fixes.contains(&(edit.0.into(), edit.1.into())), "missing fix {edit:?} in {fixes:?}");
+    }
+}
+
+#[test]
+fn bad_project_rules_are_rejected_with_a_reason() {
+    for (rule, reason) in [
+        ("kind = \"symbol\"", "symbol rules need `symbol`"),
+        ("kind = \"symbol\"\nsymbol = \"fetch\"", "needs a crate and an item"),
+        ("kind = \"symbol\"\nsymbol = \"a::b\"\nargument = 1", "`argument` needs `values` or `prefer`"),
+        ("kind = \"method\"\nnames = [\"x\"]\nargument = 1\nprefer = \"a::B\"", "needs kind = \"symbol\""),
+        ("kind = \"attribute\"\nargument = \"k\"\nprefer = \"v\"", "with `names` or `paths`"),
+    ] {
+        let text = format!("[[rule]]\nid = \"t/x\"\ncategory = \"idiom\"\nmessage = \"m\"\n{rule}\n");
+        let err = cargo_modernize::rules::parse("test.toml", &text).unwrap_err();
+        assert!(format!("{err:#}").contains(reason), "{rule}: {err:#}");
+    }
+}

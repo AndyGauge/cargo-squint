@@ -22,8 +22,9 @@ modernize/                              # workspace root
     src/scan.rs                         # syn-based parsing, path resolution, PATTERNS
     src/rewrite.rs                      # structural detectors and span-based rewrites
     src/legacy.rs                       # detectors for idioms older than Rust 1.50 (walk/* rules)
-    src/resolve.rs                      # Resolver trait + refine(): confirm/drop method findings by `owner`;
-                                        #   with Context.typed, owner rules skip the import gate as `unconfirmed`
+    src/resolve.rs                      # Resolver trait + refine(): confirm/drop method and symbol findings;
+                                        #   with Context.typed, they skip the name/import gate as `unconfirmed`
+    src/remote.rs                       # reach a resolver from the CLI: LSP socket, else `cargo-modernize-ra --stdio`
     src/fix.rs                          # apply fixes in passes, cargo check verification, revert
     src/report.rs                       # human / plans / json output, --explain
     rules/*.toml                        # built-in rule packs (std, rand, ring, chrono, upgrades, deprecated, edition, rusty, walk, maintenance, ecosystem, features)
@@ -90,9 +91,11 @@ cargo run -p modernize-ecosystem
 ## Key architecture facts
 
 ### Rules are data, not code
-Built-in rule packs live in `cargo-modernize/rules/*.toml`. Each rule has: `id`, `kind`, `category`, `message`, `level`, `plan`, `crate`/`version`, `paths`/`names`, `since_rust`, `owner` (method rules: `crate::Type`/`crate::Trait` that defines the method, checked by a type-aware resolver), and optional auto-fix fields (`rename`, `replace_with`, `replace_call`, `drop_prefix`, `remove_use`, `fix` = safe/dangerous). Project rules can go in a `.modernize` file (cascades like `.editorconfig`) or be passed with `--rules FILE`.
+Built-in rule packs live in `cargo-modernize/rules/*.toml`. Each rule has: `id`, `kind`, `category`, `message`, `level`, `plan`, `crate`/`version`, `paths`/`names`, `since_rust`, `owner` (method rules: `crate::Type`/`crate::Trait` that defines the method, checked by a type-aware resolver), `symbol` (symbol rules: `crate::module::Type::method`, `crate::` for the current package), `argument`/`values`/`prefer` (a call's argument index or an attribute's key, the values to flag, the one to use), and optional auto-fix fields (`rename`, `replace_with`, `replace_call`, `drop_prefix`, `remove_use`, `fix` = safe/dangerous). Project rules can go in a `.modernize` file (cascades like `.editorconfig`) or be passed with `--rules FILE`.
 
-Rule `kind` values: `path`, `method`, `macro`, `attribute`, `extern-crate`, `dependency`, `edition`, `pattern`, `feature-gate`, `ecosystem`.
+Rule `kind` values: `path`, `method`, `symbol`, `macro`, `attribute`, `extern-crate`, `dependency`, `edition`, `pattern`, `feature-gate`, `ecosystem`.
+
+Rule paths (`owner`, `symbol`, `values`, `prefer`) match by crate (`std`/`core`/`alloc` are one), item name, and the other segments in order: `rand::Rng::gen` matches `rand::rng::Rng::gen` (`resolve::path_matches`).
 
 `kind = "pattern"` rules name a built-in structural detector from `PATTERNS` in `src/scan.rs` (e.g. `let-else`, `inline-format-args`, `is-some-and`, `mem-take`). Detectors are Rust code in the `Scanner` visitor (`scan.rs`) plus rewrites in `rewrite.rs`.
 
@@ -117,7 +120,7 @@ root = true                                 # ignore config from ancestor folder
 "Edition 2024" = "suggest"
 ```
 
-Project rules (`[[rule]]` tables) can also be defined in a `.modernize` file.
+Project rules (`[[rule]]` tables) can also be defined in a `.modernize` file. They cascade too: a deeper `.modernize` defining the same `id` replaces the rule (or a built-in) below it, and `root = true` hides rules from above (`Config::visible`).
 
 ## Common agent tasks and how to approach them
 
@@ -149,7 +152,7 @@ See `modernize-battery-pack/skills/modernize-crate/SKILL.md` for the full skill.
 ## Conventions and gotchas
 
 - **Edition 2024, rust-version 1.88** for the workspace. `cargo-modernize-ra` and `cargo-modernize-lsp` need 1.98 (the `ra_ap_*` crates) and declare it themselves; keep rust-analyzer out of the other crates so they keep 1.88. Don't raise `rust-version` without asking — it's a compatibility promise to downstream users, and a raise is a semver bump.
-- **No type information**: method rules match by name in files that import the crate, gated by version. They can't tell `Option::map_or` from another type's `map_or` — that's why they're opinions.
+- **No type information by default**: method and symbol rules match by name, gated by imports and version. `cargo modernize --typed` (or the LSP) checks them against real types through `cargo-modernize-ra`; pattern detectors stay syntactic — they can't tell `Option::map_or` from another type's `map_or`, which is why they're opinions.
 - **No glob-import resolution**: paths are resolved through explicit `use` imports only.
 - **Macro bodies**: only expression-list or statement macros are scanned (e.g. `println!`, `vec!`, `assert!`). Bodies like `lazy_static! { static ref … }` aren't scanned.
 - **`--fix` refuses a dirty working tree** unless `--allow-dirty` (or `--allow-no-vcs` outside git).

@@ -111,6 +111,9 @@ pub enum Kind {
     Edition,
     /// A built-in structural detector, named by `pattern` (e.g. "let-else").
     Pattern,
+    /// A specific item by its path (`symbol`): a method of a trait or type, a free
+    /// function, a constant… Matched by name; `--typed` checks it resolves to that item.
+    Symbol,
     /// `#![feature(..)]` gates for features that are now stable (data from `features.toml`).
     FeatureGate,
     /// A dependency's status from the ecosystem data, named by `pattern` (e.g. "unmaintained").
@@ -163,6 +166,22 @@ pub struct Rule {
     /// type-aware resolver drops matches whose receiver resolves elsewhere.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owner: Vec<String>,
+    /// For `symbol` rules: the items, as `crate::module::Type::method` (`crate::…` for the
+    /// current package). Modules between the crate and the item may be left out:
+    /// `rand::Rng::gen` matches `rand::rng::Rng::gen`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "one_or_many")]
+    pub symbol: Vec<String>,
+    /// Look at one argument: its index in a call to the `symbol` (as written, receiver not
+    /// counted), or a `key = value` argument of the `attribute`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argument: Option<Argument>,
+    /// With `argument`: flag these values (enum variants as paths, attribute values as
+    /// written). Without `values`, any value but `prefer` is flagged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<String>,
+    /// With `argument`: the value to use instead (also the fix).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefer: Option<String>,
     /// Names to skip (for `extern-crate`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude: Vec<String>,
@@ -203,6 +222,29 @@ pub struct Rule {
     /// Set for rules defined in a folder's `.modernize`: they only apply below it.
     #[serde(skip)]
     pub scope: Option<PathBuf>,
+}
+
+/// Which argument a rule looks at.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum Argument {
+    /// A call's argument, 0-based.
+    Index(usize),
+    /// An attribute's `key = value`.
+    Key(String),
+}
+
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match OneOrMany::deserialize(d)? {
+        OneOrMany::One(s) => vec![s],
+        OneOrMany::Many(v) => v,
+    })
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -380,6 +422,31 @@ pub fn parse(source: &str, text: &str) -> Result<Vec<Rule>> {
         if matches!(r.kind, Kind::Dependency) && r.krate.is_none() {
             bail!("{}: dependency rules need `crate`", ctx());
         }
+        if matches!(r.kind, Kind::Symbol) {
+            if r.symbol.is_empty() {
+                bail!("{}: symbol rules need `symbol`", ctx());
+            }
+            if let Some(bad) = r.symbol.iter().find(|s| split(s).len() < 2) {
+                bail!("{}: `{bad}` needs a crate and an item, e.g. `my_crate::Thing::method`", ctx());
+            }
+        } else if !r.symbol.is_empty() {
+            bail!("{}: `symbol` needs kind = \"symbol\"", ctx());
+        }
+        match (&r.argument, r.kind) {
+            (None, _) if !r.values.is_empty() || r.prefer.is_some() => {
+                bail!("{}: `values`/`prefer` need `argument`", ctx())
+            }
+            (None, _) => {}
+            (Some(_), _) if r.values.is_empty() && r.prefer.is_none() => {
+                bail!("{}: `argument` needs `values` or `prefer`", ctx())
+            }
+            (Some(Argument::Index(_)), Kind::Symbol) => {}
+            (Some(Argument::Key(_)), Kind::Attribute) if !r.names.is_empty() || !r.paths.is_empty() => {}
+            (Some(Argument::Index(_)), _) => bail!("{}: `argument = <index>` needs kind = \"symbol\"", ctx()),
+            (Some(Argument::Key(_)), _) => {
+                bail!("{}: `argument = \"<key>\"` needs kind = \"attribute\" with `names` or `paths`", ctx())
+            }
+        }
         r.segs = r
             .paths
             .iter()
@@ -391,7 +458,7 @@ pub fn parse(source: &str, text: &str) -> Result<Vec<Rule>> {
     Ok(rules)
 }
 
-fn split(p: &str) -> Vec<String> {
+pub(crate) fn split(p: &str) -> Vec<String> {
     p.trim_start_matches("::")
         .split("::")
         .map(str::to_owned)

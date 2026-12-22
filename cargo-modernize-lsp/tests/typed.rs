@@ -106,10 +106,16 @@ fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../cargo-modernize-ra/tests/fixtures/decoys").canonicalize().unwrap()
 }
 
-/// (0-based line, rule id) of the diagnostics from rules a resolver settles.
+/// (0-based line, rule id) of the diagnostics from rules a resolver settles: built-in
+/// method rules with an owner, and the fixture's project rules.
 fn owner_hits(diagnostics: &[Value]) -> BTreeSet<(u64, String)> {
-    let owned: BTreeSet<String> =
-        cargo_modernize::rules::builtin().unwrap().into_iter().filter(|r| !r.owner.is_empty()).map(|r| r.id).collect();
+    let owned: BTreeSet<String> = cargo_modernize::rules::builtin()
+        .unwrap()
+        .into_iter()
+        .filter(|r| !r.owner.is_empty())
+        .map(|r| r.id)
+        .chain(["decoys/fetch".to_owned(), "decoys/seqcst".to_owned()])
+        .collect();
     diagnostics
         .iter()
         .map(|d| (d["range"]["start"]["line"].as_u64().unwrap(), d["code"].as_str().unwrap().to_owned()))
@@ -199,7 +205,8 @@ fn typed_diagnostics_track_edits() {
     let t = Instant::now();
     let answers = cargo_modernize_ra::shared::query(&ws_root, &[Query { file: file.clone(), line: line + 1, column }]).unwrap();
     println!("shared query from another process: {:?}", t.elapsed());
-    assert_eq!(answers, vec![Resolution::Function(vec![Owner { krate: "decoys".into(), name: "Codegen".into() }])]);
+    let codegen = Owner { krate: "decoys".into(), name: "Codegen".into(), path: Some("decoys::Codegen".into()) };
+    assert_eq!(answers, vec![Resolution::Function { path: None, owners: vec![codegen] }]);
     // ...and the editor's buffer is back for the next keystroke.
     assert!(flagged(&mut client, 3));
 

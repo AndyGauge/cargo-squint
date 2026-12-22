@@ -2,11 +2,21 @@
 //! after rust-analyzer refines the scan; `none` means any finding there must be dropped.
 #![allow(deprecated, dead_code, unused)]
 mod no_import;
+mod store;
 
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use std::error::Error;
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static READY: AtomicBool = AtomicBool::new(false);
+
+/// Not an `AtomicBool`, with a `store` that takes an `Ordering` too.
+struct Shelf;
+impl Shelf {
+    fn store(&self, _: bool, _: Ordering) {}
+}
 
 /// Not rand: a code generator with its own `gen`.
 pub struct Codegen;
@@ -71,4 +81,8 @@ fn main() {
     let n = String::from(" z").trim_left().len(); // expect: rusty/trim_left
     let boxed: Box<dyn Error> = Box::new(MyError);
     let o = boxed.description().len(); // expect: std/error-description
+
+    // An argument rule: only the `AtomicBool` store, only with another variant.
+    READY.store(true, Ordering::Relaxed); // expect: decoys/seqcst
+    Shelf.store(true, Ordering::Relaxed); // expect: none
 }

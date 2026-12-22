@@ -3,6 +3,8 @@ mod ecosystem;
 mod fix;
 mod legacy;
 mod project;
+mod remote;
+mod resolve;
 mod report;
 mod rewrite;
 mod rules;
@@ -83,6 +85,11 @@ struct Args {
     /// Exit with status 2 if any finding is at or above this level (CI: `--fail-on warn`)
     #[arg(long, value_enum, default_value_t = Level::Deny, value_name = "LEVEL")]
     fail_on: Level,
+    /// Check method and symbol rules against real types: asks a running
+    /// cargo-modernize-lsp for this workspace, else starts cargo-modernize-ra
+    /// (`cargo install --path cargo-modernize-ra`, which needs Rust 1.98)
+    #[arg(long)]
+    typed: bool,
     /// Print the rule database and exit
     #[arg(long)]
     list_rules: bool,
@@ -158,8 +165,23 @@ fn run(args: Args) -> Result<ExitCode> {
 
     let rustc = project::rustc_version();
     let eco = ecosystem::load(args.ecosystem.as_deref())?;
+    let typed = args.typed.then(|| remote::Remote::new(&ws.root, remote::find_helper()));
+    if typed.as_ref().is_some_and(|r| !r.available()) {
+        anyhow::bail!(
+            "--typed needs a running cargo-modernize-lsp for this workspace, or cargo-modernize-ra \
+             (`cargo install --path cargo-modernize-ra`; needs Rust 1.98, or set CARGO_MODERNIZE_RA)"
+        );
+    }
     let analyze = |ws: &project::Workspace| -> Result<Vec<scan::PackageReport>> {
-        let cx = scan::Context { ws_root: &ws.root, rules: &rules, config: &config, rustc: rustc.as_ref(), ecosystem: &eco, lock: &ws.lock, typed: false };
+        let cx = scan::Context {
+            ws_root: &ws.root,
+            rules: &rules,
+            config: &config,
+            rustc: rustc.as_ref(),
+            ecosystem: &eco,
+            lock: &ws.lock,
+            typed: typed.is_some(),
+        };
         let mut reports = ws
             .packages
             .iter()
@@ -167,8 +189,14 @@ fn run(args: Args) -> Result<ExitCode> {
             .map(|p| scan::analyze(p, &cx))
             .collect::<Result<Vec<_>>>()?;
         for r in &mut reports {
-            // Unconfirmed findings wait for a type-aware resolver, and this binary has none.
-            r.findings.retain(|f| f.level >= args.min_level && !f.unconfirmed);
+            r.findings.retain(|f| f.level >= args.min_level);
+        }
+        if let Some(resolver) = &typed {
+            resolve::refine(&mut reports, &ws.root, resolver);
+        }
+        for r in &mut reports {
+            // Unconfirmed findings only exist for a type-aware resolver to confirm.
+            r.findings.retain(|f| !f.unconfirmed);
         }
         Ok(reports)
     };
@@ -196,6 +224,13 @@ fn run(args: Args) -> Result<ExitCode> {
     }
 
     let reports = fresh()?;
+    if let Some(resolver) = &typed {
+        match resolver.via.get() {
+            remote::Via::LanguageServer => eprintln!("types checked by the running cargo-modernize-lsp"),
+            remote::Via::Helper => eprintln!("types checked by cargo-modernize-ra"),
+            remote::Via::Nothing => {}
+        }
+    }
     match args.format {
         Format::Plans => report::plans(&reports, rustc.as_ref(), &unanalyzed),
         Format::Human => {

@@ -2,6 +2,10 @@
 //! every `.modernize` from the workspace root down to a file's folder applies,
 //! deeper files win, and `root = true` stops inheritance from above.
 //!
+//! Project rules (`[[rule]]`) cascade the same way: a rule applies in its folder and
+//! below, a deeper `.modernize` that defines the same id replaces it there (built-in
+//! rules included), and `root = true` hides the rules of folders above.
+//!
 //! ```toml
 //! root = false
 //!
@@ -88,6 +92,32 @@ impl Config {
             chain.truncate(i + 1);
         }
         chain.iter().rev().fold(rule.default_level(), |level, c| c.lookup(rule).unwrap_or(level))
+    }
+}
+
+impl Config {
+    /// Does `rule` (one of `rules`) apply to `file`? See the module docs.
+    pub fn visible(&self, rule: &Rule, file: &Path, rules: &[Rule]) -> bool {
+        let Some(depth) = self.reach(rule, file) else { return false };
+        !rules
+            .iter()
+            .any(|r| r.id == rule.id && !std::ptr::eq(r, rule) && self.reach(r, file).is_some_and(|d| d > depth))
+    }
+
+    /// How deep `rule` is defined, if it reaches `file`: 0 for built-in and `--rules`
+    /// rules, else the depth of its `.modernize` folder.
+    fn reach(&self, rule: &Rule, file: &Path) -> Option<usize> {
+        let Some(scope) = &rule.scope else { return Some(0) };
+        if !file.starts_with(scope) {
+            return None;
+        }
+        // A `root = true` folder between the rule's folder and the file hides it.
+        let hidden = file
+            .ancestors()
+            .skip(1)
+            .take_while(|d| *d != scope.as_path() && d.starts_with(scope))
+            .any(|d| self.dirs.get(d).is_some_and(|c| c.root));
+        (!hidden).then(|| scope.components().count())
     }
 }
 

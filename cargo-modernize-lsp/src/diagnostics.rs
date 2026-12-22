@@ -1,7 +1,7 @@
 //! Bridge between `cargo-modernize` findings and LSP diagnostics.
 
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use tower_lsp::lsp_types::{Position, Range};
 
 use cargo_modernize::config::Config;
@@ -91,13 +91,10 @@ impl DiagnosticEngine {
         scan::analyze_source(pkg, &cx, path, source).unwrap_or_default()
     }
 
-    /// The resolver queries for `findings` of the file at `path`, in order.
-    pub fn queries(path: &Path, findings: &[scan::Finding]) -> Vec<Query> {
-        findings
-            .iter()
-            .filter(|f| resolve::needs_resolver(f))
-            .map(|f| Query { file: PathBuf::from(path), line: f.line, column: f.column })
-            .collect()
+    /// The resolver queries for one file's `findings` (from [`Self::scan`]), in order.
+    pub fn queries(&self, findings: &[scan::Finding]) -> Vec<Query> {
+        // Findings are relative to the workspace root, or absolute without one.
+        resolve::file_queries(findings, self.workspace_root().unwrap_or(Path::new("")))
     }
 
     pub fn convert(f: &scan::Finding, source: &str) -> Finding {

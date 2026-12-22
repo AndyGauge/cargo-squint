@@ -71,7 +71,7 @@ impl Inner {
         let mut findings = engine.scan(&path, &text, typed.is_some());
 
         if let Some(typed) = typed {
-            let queries = DiagnosticEngine::queries(&path, &findings);
+            let queries = engine.queries(&findings);
             if !queries.is_empty() {
                 let count = queries.len();
                 let mut pending = Box::pin(typed.resolve(url.clone(), queries));

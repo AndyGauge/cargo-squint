@@ -5,7 +5,7 @@
 use crate::config::Config;
 use crate::ecosystem::{self, Ecosystem};
 use crate::project::{LockPkg, Package};
-use crate::rules::{self, FEATURES, FixSafety, Kind, Level, Rule};
+use crate::rules::{self, Argument, FEATURES, FixSafety, Kind, Level, Rule};
 use anyhow::Result;
 use proc_macro2::{LineColumn, Span};
 use semver::Version;
@@ -128,6 +128,10 @@ pub struct Finding {
     /// Matched by name only, past the rule's import check (see [`Context::typed`]): a
     /// type-aware resolver must confirm it, or it is dropped.
     pub unconfirmed: bool,
+    /// Names (1-based line, char column) a type-aware resolver should look up to judge
+    /// this finding (`resolve::refine`): the method, function or item, then the argument
+    /// for an argument rule. Empty if names are enough.
+    pub resolve_at: Vec<(usize, usize)>,
 }
 
 #[derive(Clone)]
@@ -167,6 +171,7 @@ pub(crate) struct Hit {
     pub upcoming: bool,
     pub edits: Option<Vec<Edit>>,
     pub unconfirmed: bool,
+    pub resolve_at: Vec<LineColumn>,
 }
 
 pub struct Context<'a> {
@@ -214,7 +219,7 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
         version: pkg.version.clone(),
         edition: pkg.edition,
         rust_version: pkg.rust_version_str(),
-        findings: findings(hits, &active, cx.config, cx.ws_root),
+        findings: findings(hits, &active, pkg, cx),
         coverage,
     })
 }
@@ -222,10 +227,11 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
 /// Scan one source file of `pkg` from `text` (e.g. an editor's unsaved buffer) instead of
 /// disk. Rules apply as in [`analyze`], with the package's real dependency versions; the
 /// manifest and ecosystem checks are left out. `Err` if the file doesn't parse.
+#[allow(dead_code)] // library API (the language server); unused by the CLI binary
 pub fn analyze_source(pkg: &Package, cx: &Context, file: &Path, text: &str) -> Result<Vec<Finding>, syn::Error> {
     let active = active_rules(pkg, cx);
     let hits = scan_text(&active, &root_map(pkg), pkg, cx, file, text)?;
-    Ok(findings(hits, &active, cx.config, cx.ws_root))
+    Ok(findings(hits, &active, pkg, cx))
 }
 
 fn active_rules<'r>(pkg: &Package, cx: &Context<'r>) -> Vec<Active<'r>> {
@@ -275,11 +281,12 @@ fn scan_text(
 }
 
 /// Resolve levels and fixes; paths become relative to `ws_root`.
-fn findings(hits: Vec<Hit>, active: &[Active], config: &Config, ws_root: &Path) -> Vec<Finding> {
+fn findings(hits: Vec<Hit>, active: &[Active], pkg: &Package, cx: &Context) -> Vec<Finding> {
+    let (config, ws_root) = (cx.config, cx.ws_root);
     hits.into_iter()
         .filter_map(|h| {
             let a = &active[h.rule];
-            if a.rule.scope.as_ref().is_some_and(|s| !h.file.starts_with(s)) {
+            if !config.visible(a.rule, &h.file, cx.rules) {
                 return None;
             }
             let mut level = config.level(a.rule, &h.file);
@@ -298,7 +305,7 @@ fn findings(hits: Vec<Hit>, active: &[Active], config: &Config, ws_root: &Path) 
                     edits,
                 });
             (level != Level::Off).then(|| Finding {
-                rule: a.rule.clone(),
+                rule: with_crate(a.rule, pkg),
                 level,
                 file: h.file.strip_prefix(ws_root).unwrap_or(&h.file).to_path_buf(),
                 line: h.start.line,
@@ -311,13 +318,26 @@ fn findings(hits: Vec<Hit>, active: &[Active], config: &Config, ws_root: &Path) 
                 note: h.note,
                 fix,
                 unconfirmed: h.unconfirmed,
+                resolve_at: h.resolve_at.iter().map(|lc| (lc.line, lc.column + 1)).collect(),
             })
         })
         .collect()
 }
 
+/// The rule as it applies in `pkg`: `crate::` in its symbols becomes the crate's name.
+fn with_crate(rule: &Rule, pkg: &Package) -> Rule {
+    let mut rule = rule.clone();
+    for s in &mut rule.symbol {
+        if let Some(rest) = s.strip_prefix("crate::") {
+            *s = format!("{}::{rest}", pkg.name.replace('-', "_"));
+        }
+    }
+    rule
+}
+
 /// Scan a single source string outside any known package (no dependencies, so crate
 /// rules don't apply). Prefer [`analyze_source`] when the package is known.
+#[allow(dead_code)] // library API (the language server); unused by the CLI binary
 pub fn scan_source(
     path: &Path,
     source: &str,
@@ -431,6 +451,7 @@ fn manifest_line_hit(
         upcoming: a.upcoming,
         edits,
         unconfirmed: false,
+        resolve_at: Vec::new(),
     }
 }
 
@@ -1000,11 +1021,9 @@ impl<'a> Scanner<'a> {
         note: Option<(Option<String>, bool)>,
     ) {
         let a = &self.rules[idx];
-        if !self.seen.insert((
-            a.rule.id.clone() + detail.as_deref().unwrap_or(""),
-            start.line,
-            start.column,
-        )) {
+        // Keyed by rule, not id: a `.modernize` can redefine an id, and which definition
+        // applies to the file is only decided later (`Config::visible`).
+        if !self.seen.insert((format!("{idx}:{}", detail.as_deref().unwrap_or("")), start.line, start.column)) {
             return;
         }
         let (note, beta) = note.unwrap_or((a.note.clone(), a.beta));
@@ -1026,6 +1045,7 @@ impl<'a> Scanner<'a> {
             upcoming: beta,
             edits,
             unconfirmed: false,
+            resolve_at: Vec::new(),
         });
     }
 
@@ -1139,7 +1159,7 @@ impl<'a> Scanner<'a> {
     }
 
     fn check_named(&mut self, name: &str, at: Span, kind: Kind) {
-        for i in self.indices(|r| r.kind == kind && r.names.iter().any(|n| n == name)) {
+        for i in self.indices(|r| r.kind == kind && r.argument.is_none() && r.names.iter().any(|n| n == name)) {
             let rule = self.rules[i].rule;
             let imported = self.import_ok(rule);
             // Without the import, only a resolver that knows types can tell it's this
@@ -1155,8 +1175,166 @@ impl<'a> Scanner<'a> {
                 let before = self.out.len();
                 self.hit(i, at.start(), at.end(), edits, None, None);
                 if self.out.len() > before {
-                    self.out.last_mut().unwrap().unconfirmed = !imported;
+                    let hit = self.out.last_mut().unwrap();
+                    hit.unconfirmed = !imported;
+                    if !rule.owner.is_empty() {
+                        hit.resolve_at = vec![at.start()];
+                    }
                 }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ symbol rules
+
+    /// `symbol` rules named `name` (at `at`): `path` is how the code spelled it, when it
+    /// was a path; `args` are the call's arguments, when it was called.
+    fn check_symbol(
+        &mut self,
+        name: &str,
+        at: Span,
+        path: Option<(&[Seg], bool)>,
+        args: Option<&Punctuated<Expr, syn::Token![,]>>,
+    ) {
+        let ids = self.indices(|r| {
+            r.kind == Kind::Symbol
+                && r.symbol.iter().any(|s| s.rsplit("::").next() == Some(name))
+                // Argument rules need the arguments; the others are checked once, where
+                // the name is (a called path is seen both as a call and as a path).
+                && matches!(r.argument, Some(Argument::Index(_))) == args.is_some()
+        });
+        if ids.is_empty() {
+            return;
+        }
+        let krate = self.pkg.name.replace('-', "_");
+        let spelled: Option<Vec<String>> = path.and_then(|(segs, leading)| match segs.first() {
+            Some((first, _)) if first == "crate" => {
+                Some(std::iter::once(krate.clone()).chain(segs[1..].iter().map(|s| s.0.clone())).collect())
+            }
+            _ => self.resolve(segs, leading).map(|(full, _)| full),
+        });
+        for i in ids {
+            let rule = self.rules[i].rule;
+            let Some(symbol) = rule.symbol.iter().find(|s| s.rsplit("::").next() == Some(name)) else { continue };
+            let symbol = match symbol.strip_prefix("crate::") {
+                Some(rest) => format!("{krate}::{rest}"),
+                None => symbol.clone(),
+            };
+            let segs = crate::rules::split(&symbol);
+            // Names alone are evidence when the code spells the path out, or when the file
+            // names the owner (e.g. `Backend`) and can reach the crate.
+            let imported = spelled.as_ref().is_some_and(|p| crate::resolve::path_matches(&symbol, &p.join("::")))
+                || (mentions(self.text, &segs[segs.len() - 2]) && self.reaches(&segs[0], &krate));
+            if !imported && !self.typed {
+                continue;
+            }
+            let (start, end, edits, resolve_at) = match (&rule.argument, args) {
+                (Some(Argument::Index(n)), Some(args)) => {
+                    let Some(Expr::Path(arg)) = args.iter().nth(*n) else { continue };
+                    let arg_segs = path_segs(&arg.path);
+                    let value: Vec<String> = self
+                        .resolve(&arg_segs, arg.path.leading_colon.is_some())
+                        .map(|(full, _)| full)
+                        .unwrap_or_else(|| arg_segs.iter().map(|s| s.0.clone()).collect());
+                    if !self.flags_value(rule, &value) {
+                        continue;
+                    }
+                    let last = arg_segs.last().unwrap().1;
+                    let edits = rule
+                        .prefer
+                        .as_deref()
+                        .and_then(|p| p.rsplit("::").next())
+                        .map(|v| vec![self.replace(&last, v)]);
+                    (arg.span().start(), arg.span().end(), edits, vec![at.start(), last.start()])
+                }
+                _ => {
+                    let new = rule.renames.get(name).or(rule.rename.as_ref()).filter(|n| *n != name);
+                    let edits = new.map(|n| vec![self.replace(&at, n.clone())]);
+                    (at.start(), at.end(), edits, vec![at.start()])
+                }
+            };
+            let before = self.out.len();
+            self.hit(i, start, end, edits, None, None);
+            if self.out.len() > before {
+                let hit = self.out.last_mut().unwrap();
+                hit.unconfirmed = !imported;
+                hit.resolve_at = resolve_at;
+            }
+        }
+    }
+
+    /// Can this file name things from `krate` without a type-aware resolver's help?
+    fn reaches(&self, krate: &str, own: &str) -> bool {
+        matches!(krate, "std" | "core" | "alloc")
+            || krate == own
+            || self.imports.iter().any(|imp| imp.first().is_some_and(|f| f == krate))
+    }
+
+    /// Does an argument spelled `value` (resolved through imports where possible) look
+    /// like one to flag? Names only: the variant, and its enum when written.
+    fn flags_value(&self, rule: &Rule, value: &[String]) -> bool {
+        let tail = |segs: &[String]| (segs.last().cloned().unwrap_or_default(), segs.len().checked_sub(2).map(|i| segs[i].clone()));
+        let (got, got_enum) = tail(value);
+        let same_enum = |want: &Option<String>| got_enum.is_none() || want.is_none() || got_enum == *want;
+        if !rule.values.is_empty() {
+            return rule.values.iter().any(|v| {
+                let (name, enum_) = tail(&crate::rules::split(v));
+                got == name && same_enum(&enum_)
+            });
+        }
+        let Some(prefer) = &rule.prefer else { return false };
+        let (name, enum_) = tail(&crate::rules::split(prefer));
+        // A bare name (a variable, or a variant imported by glob) can't be judged by name.
+        got_enum.is_some() && got != name && same_enum(&enum_)
+    }
+
+    /// Attribute rules with `argument = "key"`: flag `key = value` when the value is one
+    /// of `values` (or isn't `prefer`).
+    fn check_attribute_arguments(&mut self, attr: &syn::Attribute, segs: &[Seg]) {
+        let joined: Vec<String> = segs.iter().map(|s| s.0.clone()).collect();
+        let last = joined.last().cloned().unwrap_or_default();
+        let ids = self.indices(|r| {
+            r.kind == Kind::Attribute
+                && matches!(r.argument, Some(Argument::Key(_)))
+                && (r.names.contains(&last) || r.segs.contains(&joined))
+        });
+        if ids.is_empty() {
+            return;
+        }
+        let mut found: Vec<(String, Expr)> = Vec::new();
+        let _ = attr.parse_nested_meta(|m| {
+            if m.input.peek(syn::Token![=]) {
+                let value: Expr = m.value()?.parse()?;
+                if let Some(key) = m.path.get_ident() {
+                    found.push((key.to_string(), value));
+                }
+            } else if m.input.peek(syn::token::Paren) {
+                let _nested;
+                syn::parenthesized!(_nested in m.input);
+            }
+            Ok(())
+        });
+        for i in ids {
+            let rule = self.rules[i].rule;
+            let Some(Argument::Key(key)) = &rule.argument else { continue };
+            for (_, value) in found.iter().filter(|(k, _)| k == key) {
+                let (text, quoted) = match value {
+                    Expr::Lit(syn::ExprLit { lit: Lit::Str(s), .. }) => (s.value(), true),
+                    other => (self.src_of(other).to_owned(), false),
+                };
+                let flag = if rule.values.is_empty() {
+                    rule.prefer.as_deref().is_some_and(|p| p != text)
+                } else {
+                    rule.values.contains(&text)
+                };
+                if !flag {
+                    continue;
+                }
+                let edits = rule
+                    .prefer
+                    .as_ref()
+                    .map(|p| vec![self.replace(value, if quoted { format!("{p:?}") } else { p.clone() })]);
+                self.hit(i, value.span().start(), value.span().end(), edits, None, None);
             }
         }
     }
@@ -1285,12 +1463,17 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
             let last = segs.last().unwrap();
             self.check_named(&last.0.clone(), last.1, Kind::Method);
         }
+        if let Some(last) = segs.last() {
+            self.check_symbol(&last.0.clone(), last.1, Some((&segs, p.leading_colon.is_some())), None);
+        }
         visit::visit_path(self, p);
     }
 
     fn visit_expr_method_call(&mut self, m: &'ast syn::ExprMethodCall) {
         let name = m.method.unraw().to_string();
         self.check_named(&name, m.method.span(), Kind::Method);
+        self.check_symbol(&name, m.method.span(), None, None);
+        self.check_symbol(&name, m.method.span(), None, Some(&m.args));
         if let Expr::Macro(mac) = &*m.receiver {
             let s = mac.span().start();
             self.receivers.insert((s.line, s.column));
@@ -1301,6 +1484,12 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
     }
 
     fn visit_expr_call(&mut self, c: &'ast syn::ExprCall) {
+        if let Expr::Path(f) = &*c.func {
+            let segs = path_segs(&f.path);
+            if let Some(last) = segs.last() {
+                self.check_symbol(&last.0.clone(), last.1, Some((&segs, f.path.leading_colon.is_some())), Some(&c.args));
+            }
+        }
         self.check_call_replacements(c);
         self.call_patterns(c);
         self.legacy_call(c);
@@ -1422,6 +1611,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
 
     fn visit_attribute(&mut self, attr: &'ast syn::Attribute) {
         let segs = path_segs(attr.path());
+        self.check_attribute_arguments(attr, &segs);
         if let Some(last) = segs.last() {
             self.check_named(&last.0.clone(), last.1, Kind::Attribute);
         }
@@ -1490,4 +1680,12 @@ pub(crate) fn is_tight(e: &Expr) -> bool {
 
 pub(crate) fn is_int(e: &Expr, n: u64) -> bool {
     matches!(e, Expr::Lit(l) if matches!(&l.lit, Lit::Int(i) if i.base10_parse::<u64>().ok() == Some(n)))
+}
+
+/// Does `text` use `word` as an identifier?
+fn mentions(text: &str, word: &str) -> bool {
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices(word).any(|(i, _)| {
+        !text[..i].chars().next_back().is_some_and(ident) && !text[i + word.len()..].chars().next().is_some_and(ident)
+    })
 }

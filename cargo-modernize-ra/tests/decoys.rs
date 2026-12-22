@@ -1,17 +1,24 @@
 //! Refine `tests/fixtures/decoys` with rust-analyzer and check every `// expect:` comment:
 //! a rule id must survive on its line, `none` must have been a candidate and be dropped.
+//! The fixture's `.modernize` adds project rules (a trait method, an argument variant).
 
-use cargo_modernize::{config, ecosystem, project, resolve, rules, scan};
+use cargo_modernize::resolve::Resolver;
+use cargo_modernize::{config, ecosystem, project, remote, resolve, rules, scan};
 use cargo_modernize_ra::{Options, RaResolver};
 use std::collections::BTreeSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-#[test]
-fn decoys_are_dropped_and_real_calls_confirmed() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/decoys");
+fn fixture() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/decoys")
+}
+
+/// Scan the fixture in typed mode, refine with `resolver`, and check the expect lines.
+fn check(resolver: &dyn Resolver) {
+    let dir = fixture();
     let ws = project::load(Some(&dir.join("Cargo.toml"))).unwrap();
-    let rules = rules::builtin().unwrap();
-    let (config, _) = config::Config::discover(&ws.root).unwrap();
+    let mut rules = rules::builtin().unwrap();
+    let (config, scoped) = config::Config::discover(&ws.root).unwrap();
+    rules.extend(scoped);
     let eco = ecosystem::load(None).unwrap();
     let rustc = project::rustc_version();
     let cx = scan::Context {
@@ -25,24 +32,24 @@ fn decoys_are_dropped_and_real_calls_confirmed() {
     };
     let mut reports = ws.packages.iter().map(|p| scan::analyze(p, &cx)).collect::<anyhow::Result<Vec<_>>>().unwrap();
 
-    let queries = resolve::queries(&reports, &ws.root);
-    let candidates: BTreeSet<(String, usize)> = queries
+    let candidates: BTreeSet<(String, usize)> = reports
         .iter()
-        .map(|q| (q.file.strip_prefix(&ws.root).unwrap().display().to_string(), q.line))
+        .flat_map(|r| &r.findings)
+        .filter(|f| resolve::needs_resolver(f))
+        .map(|f| (f.file.display().to_string(), f.line))
         .collect();
-    let ra = RaResolver::load(&dir, &Options::default()).unwrap();
-    let stats = resolve::refine(&mut reports, &ws.root, &ra);
+    let stats = resolve::refine(&mut reports, &ws.root, resolver);
     assert_eq!(stats.unresolved, 0, "{stats:?}");
 
     let actual: BTreeSet<(String, usize, String)> = reports
         .iter()
         .flat_map(|r| &r.findings)
-        .filter(|f| resolve::needs_resolver(f))
+        .filter(|f| !f.resolve_at.is_empty())
         .map(|f| (f.file.display().to_string(), f.line, f.rule.id.clone()))
         .collect();
 
     let mut expected = BTreeSet::new();
-    for file in ["src/main.rs", "src/no_import.rs"] {
+    for file in ["src/main.rs", "src/no_import.rs", "src/store.rs"] {
         let text = std::fs::read_to_string(dir.join(file)).unwrap();
         for (i, line) in text.lines().enumerate() {
             let Some((_, want)) = line.split_once("// expect: ") else { continue };
@@ -55,4 +62,21 @@ fn decoys_are_dropped_and_real_calls_confirmed() {
         }
     }
     assert_eq!(actual, expected);
+}
+
+#[test]
+fn decoys_are_dropped_and_real_calls_confirmed() {
+    check(&RaResolver::load(&fixture(), &Options::default()).unwrap());
+}
+
+/// What `cargo modernize --typed` does without a language server: start
+/// `cargo-modernize-ra --stdio` and ask it.
+#[test]
+fn the_cli_helper_gives_the_same_answers() {
+    let root = project::load(Some(&fixture().join("Cargo.toml"))).unwrap().root;
+    let helper = PathBuf::from(env!("CARGO_BIN_EXE_cargo-modernize-ra"));
+    let resolver = remote::Remote::new(&root, Some(helper));
+    check(&resolver);
+    // A language server for the fixture may be running in another test; either is fine.
+    assert_ne!(resolver.via.get(), remote::Via::Nothing);
 }
