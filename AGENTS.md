@@ -22,6 +22,7 @@ modernize/                              # workspace root
     src/scan.rs                         # syn-based parsing, path resolution, PATTERNS
     src/rewrite.rs                      # structural detectors and span-based rewrites
     src/legacy.rs                       # detectors for idioms older than Rust 1.50 (walk/* rules)
+    src/repair.rs                       # patch old syntax (bare Fn(), anonymous params, await ident) so syn can parse it
     src/resolve.rs                      # Resolver trait + refine(): confirm/drop method and symbol findings;
                                         #   with Context.typed, they skip the name/import gate as `unconfirmed`
     src/remote.rs                       # reach a resolver from the CLI: LSP socket, else `cargo-squint-ra --stdio`

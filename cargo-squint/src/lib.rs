@@ -7,6 +7,7 @@ pub mod ecosystem;
 pub mod legacy;
 pub mod project;
 pub mod remote;
+pub mod repair;
 pub mod resolve;
 pub mod rewrite;
 pub mod rules;

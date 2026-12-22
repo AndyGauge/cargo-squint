@@ -4,6 +4,7 @@ mod fix;
 mod legacy;
 mod project;
 mod remote;
+mod repair;
 mod resolve;
 mod report;
 mod rewrite;

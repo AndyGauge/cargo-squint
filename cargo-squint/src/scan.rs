@@ -5,6 +5,7 @@
 use crate::config::Config;
 use crate::ecosystem::{self, Ecosystem};
 use crate::project::{LockPkg, Package};
+use crate::repair;
 use crate::rules::{self, Argument, FEATURES, FixSafety, Kind, Level, Rule};
 use anyhow::Result;
 use proc_macro2::{LineColumn, Span};
@@ -90,6 +91,9 @@ pub struct Coverage {
     /// Lines in those files.
     pub lines: usize,
     pub skipped: Vec<SkippedFile>,
+    /// Files that only parsed after old syntax was patched (see `repair`). They are
+    /// scanned, but their findings carry no autofix.
+    pub repaired: Vec<PathBuf>,
 }
 
 impl Coverage {
@@ -203,10 +207,15 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
             }
         };
         match scan_text(&active, &root_map, pkg, cx, &file, &text) {
-            Ok(more) => hits.extend(more),
-            Err(e) => {
-                eprintln!("warning: skipping {}: {e}", file.display());
-                coverage.skipped.push(SkippedFile { file: rel(&file), lines: text.lines().count(), error: e.to_string() });
+            Ok((more, repaired)) => {
+                if repaired {
+                    coverage.repaired.push(rel(&file));
+                }
+                hits.extend(more);
+            }
+            Err(error) => {
+                eprintln!("warning: skipping {}:{error}", file.display());
+                coverage.skipped.push(SkippedFile { file: rel(&file), lines: text.lines().count(), error });
                 continue;
             }
         }
@@ -226,11 +235,12 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
 
 /// Scan one source file of `pkg` from `text` (e.g. an editor's unsaved buffer) instead of
 /// disk. Rules apply as in [`analyze`], with the package's real dependency versions; the
-/// manifest and ecosystem checks are left out. `Err` if the file doesn't parse.
+/// manifest and ecosystem checks are left out. Old syntax is patched as in [`analyze`];
+/// `Err` says why the file couldn't be parsed at all.
 #[allow(dead_code)] // library API (the language server); unused by the CLI binary
-pub fn analyze_source(pkg: &Package, cx: &Context, file: &Path, text: &str) -> Result<Vec<Finding>, syn::Error> {
+pub fn analyze_source(pkg: &Package, cx: &Context, file: &Path, text: &str) -> Result<Vec<Finding>, String> {
     let active = active_rules(pkg, cx);
-    let hits = scan_text(&active, &root_map(pkg), pkg, cx, file, text)?;
+    let (hits, _) = scan_text(&active, &root_map(pkg), pkg, cx, file, text)?;
     Ok(findings(hits, &active, pkg, cx))
 }
 
@@ -262,6 +272,10 @@ fn root_map(pkg: &Package) -> HashMap<String, String> {
         .collect()
 }
 
+/// Scan one file's text. If `syn` can't parse it, old syntax is patched first (see
+/// `repair`) and the hits are mapped back to the original text, without fixes (they were
+/// built from the patched text). Returns whether it was patched; `Err` is why it couldn't
+/// be parsed at all, as `line:column: message`.
 fn scan_text(
     active: &[Active],
     root_map: &HashMap<String, String>,
@@ -269,15 +283,34 @@ fn scan_text(
     cx: &Context,
     file: &Path,
     text: &str,
-) -> Result<Vec<Hit>, syn::Error> {
-    let ast = syn::parse_file(text)?;
+) -> Result<(Vec<Hit>, bool), String> {
+    let (ast, repaired) = match syn::parse_file(text) {
+        Ok(ast) => (ast, None),
+        Err(_) => match repair::try_parse(text) {
+            Ok((ast, r)) => (ast, Some(r)),
+            Err(f) => return Err(format!("{}:{}: {}", f.line, f.column, f.message)),
+        },
+    };
     let mut uses = UseCollector::default();
     uses.visit_file(&ast);
-    let mut s = Scanner::new(active, root_map, file, text, uses.leaves, pkg, cx.rustc);
+    let scanned = repaired.as_ref().map_or(text, |r| r.text.as_str());
+    let mut s = Scanner::new(active, root_map, file, scanned, uses.leaves, pkg, cx.rustc);
     s.typed = cx.typed;
     s.collect_enums(&ast);
     s.visit_file(&ast);
-    Ok(s.out)
+    if let Some(r) = &repaired {
+        let original: Vec<&str> = text.lines().collect();
+        for h in &mut s.out {
+            h.start = r.to_original(h.start);
+            h.end = r.to_original(h.end);
+            h.source_line = original.get(h.start.line.wrapping_sub(1)).copied().unwrap_or("").to_owned();
+            h.edits = None; // built from patched text: not safe to apply
+            for at in &mut h.resolve_at {
+                *at = r.to_original(*at);
+            }
+        }
+    }
+    Ok((s.out, repaired.is_some()))
 }
 
 /// Resolve levels and fixes; paths become relative to `ws_root`.
