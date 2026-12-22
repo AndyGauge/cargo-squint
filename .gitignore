@@ -2,3 +2,5 @@
 /zed-extension/target
 /zed-extension/extension.wasm
 /zed-extension/grammars
+/cargo-modernize/tests/fixtures/*/target
+/cargo-modernize-ra/tests/fixtures/*/target
