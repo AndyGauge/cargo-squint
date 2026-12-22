@@ -29,7 +29,8 @@ Ecosystem-wide modernization for Rust crates. Clippy tells you about your code; 
 `cargo modernize` reports like rustc and rewrites like rustfmt:
 
 ```sh
-cargo install --path cargo-modernize
+cargo install --locked --git https://github.com/AndyGauge/cargo-modernize cargo-modernize
+# or, from a checkout: cargo install --path cargo-modernize
 cargo modernize                       # rustc-style diagnostics with suggested rewrites
 cargo modernize --diff                # preview the safe rewrites as a diff (exit 1 if any)
 cargo modernize --fix                 # apply safe, behavior-preserving rewrites
