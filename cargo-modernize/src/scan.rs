@@ -125,6 +125,9 @@ pub struct Finding {
     pub detail: Option<String>,
     pub note: Option<String>,
     pub fix: Option<Fix>,
+    /// Matched by name only, past the rule's import check (see [`Context::typed`]): a
+    /// type-aware resolver must confirm it, or it is dropped.
+    pub unconfirmed: bool,
 }
 
 #[derive(Clone)]
@@ -163,6 +166,7 @@ pub(crate) struct Hit {
     pub beta: bool,
     pub upcoming: bool,
     pub edits: Option<Vec<Edit>>,
+    pub unconfirmed: bool,
 }
 
 pub struct Context<'a> {
@@ -172,6 +176,9 @@ pub struct Context<'a> {
     pub rustc: Option<&'a Version>,
     pub ecosystem: &'a Ecosystem,
     pub lock: &'a [LockPkg],
+    /// A type-aware resolver will refine the findings (`resolve::refine`): method rules
+    /// with an `owner` also match in files that don't import the crate, as unconfirmed.
+    pub typed: bool,
 }
 
 pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
@@ -227,6 +234,7 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
         let mut uses = UseCollector::default();
         uses.visit_file(&ast);
         let mut s = Scanner::new(&active, &root_map, &file, &text, uses.leaves, pkg, cx.rustc);
+        s.typed = cx.typed;
         s.collect_enums(&ast);
         s.visit_file(&ast);
         hits.extend(s.out);
@@ -275,6 +283,7 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
                 detail: h.detail,
                 note: h.note,
                 fix,
+                unconfirmed: h.unconfirmed,
             })
         })
         .collect();
@@ -372,6 +381,7 @@ pub fn scan_source(
                 detail: h.detail,
                 note: h.note,
                 fix,
+                unconfirmed: h.unconfirmed,
             })
         })
         .collect()
@@ -467,6 +477,7 @@ fn manifest_line_hit(
         beta: a.beta,
         upcoming: a.upcoming,
         edits,
+        unconfirmed: false,
     }
 }
 
@@ -844,6 +855,8 @@ pub(crate) struct Scanner<'a> {
     pub enums: HashMap<String, EnumInfo>,
     /// Where to add a `use`: after the last top-level `use`, or before the first item.
     pub import_at: Option<(LineColumn, bool)>,
+    /// See [`Context::typed`].
+    pub typed: bool,
 }
 
 impl<'a> Scanner<'a> {
@@ -874,6 +887,7 @@ impl<'a> Scanner<'a> {
             handled: HashSet::new(),
             enums: HashMap::new(),
             import_at: None,
+            typed: false,
         };
         for leaf in &uses {
             let names: Vec<String> = leaf.segs.iter().map(|s| s.0.clone()).collect();
@@ -1058,6 +1072,7 @@ impl<'a> Scanner<'a> {
             beta,
             upcoming: beta,
             edits,
+            unconfirmed: false,
         });
     }
 
@@ -1173,7 +1188,10 @@ impl<'a> Scanner<'a> {
     fn check_named(&mut self, name: &str, at: Span, kind: Kind) {
         for i in self.indices(|r| r.kind == kind && r.names.iter().any(|n| n == name)) {
             let rule = self.rules[i].rule;
-            if self.import_ok(rule) {
+            let imported = self.import_ok(rule);
+            // Without the import, only a resolver that knows types can tell it's this
+            // crate's method: report it unconfirmed for that resolver to settle.
+            if imported || (self.typed && !rule.owner.is_empty()) {
                 let new = rule
                     .renames
                     .get(name)
@@ -1181,7 +1199,11 @@ impl<'a> Scanner<'a> {
                     .filter(|n| *n != name)
                     .cloned();
                 let edits = new.map(|n| vec![self.replace(&at, n)]);
+                let before = self.out.len();
                 self.hit(i, at.start(), at.end(), edits, None, None);
+                if self.out.len() > before {
+                    self.out.last_mut().unwrap().unconfirmed = !imported;
+                }
             }
         }
     }

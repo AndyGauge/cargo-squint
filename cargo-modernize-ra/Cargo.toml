@@ -13,6 +13,7 @@ anyhow = "1"
 cargo-modernize = { path = "../cargo-modernize" }
 # All ra_ap crates are published together weekly with no semver; pin them to one release.
 ra_ap_hir = "=0.0.373"
+ra_ap_hir_ty = "=0.0.373"
 ra_ap_ide_db = "=0.0.373"
 ra_ap_load-cargo = "=0.0.373"
 ra_ap_project_model = "=0.0.373"

@@ -159,7 +159,7 @@ fn run(args: Args) -> Result<ExitCode> {
     let rustc = project::rustc_version();
     let eco = ecosystem::load(args.ecosystem.as_deref())?;
     let analyze = |ws: &project::Workspace| -> Result<Vec<scan::PackageReport>> {
-        let cx = scan::Context { ws_root: &ws.root, rules: &rules, config: &config, rustc: rustc.as_ref(), ecosystem: &eco, lock: &ws.lock };
+        let cx = scan::Context { ws_root: &ws.root, rules: &rules, config: &config, rustc: rustc.as_ref(), ecosystem: &eco, lock: &ws.lock, typed: false };
         let mut reports = ws
             .packages
             .iter()
@@ -167,7 +167,8 @@ fn run(args: Args) -> Result<ExitCode> {
             .map(|p| scan::analyze(p, &cx))
             .collect::<Result<Vec<_>>>()?;
         for r in &mut reports {
-            r.findings.retain(|f| f.level >= args.min_level);
+            // Unconfirmed findings wait for a type-aware resolver, and this binary has none.
+            r.findings.retain(|f| f.level >= args.min_level && !f.unconfirmed);
         }
         Ok(reports)
     };

@@ -4,10 +4,14 @@
 //! `rand` is a hit. A [`Resolver`] that knows types (see `cargo-modernize-ra`) says where
 //! the called method is really defined; [`refine`] then confirms or drops each finding of
 //! a rule that declares an `owner`. This crate has no dependency on any resolver.
+//!
+//! The pass only ever removes findings it can disprove: a finding the resolver can't
+//! settle stays, unless the scan marked it [`unconfirmed`](crate::scan::Finding::unconfirmed)
+//! (found past the import check, so it only exists for the resolver to confirm).
 
 use crate::rules::Kind;
-use crate::scan::PackageReport;
-use std::path::Path;
+use crate::scan::{Finding, PackageReport};
+use std::path::{Path, PathBuf};
 
 /// A trait or type a called method belongs to. A method of a trait impl has two: the
 /// trait (in its crate) and the self type (in the impl's crate).
@@ -19,36 +23,92 @@ pub struct Owner {
     pub name: String,
 }
 
-pub trait Resolver {
-    /// The owners of the method named at 1-based `line`/`column` (in chars) of `file`,
-    /// or `None` when it can't tell (the finding is then kept as is).
-    fn method_owners(&self, file: &Path, line: usize, column: usize) -> Option<Vec<Owner>>;
+/// A method name in a file: 1-based `line`, and `column` in chars.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Query {
+    pub file: PathBuf,
+    pub line: usize,
+    pub column: usize,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
+/// What a resolver found at a [`Query`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Resolution {
+    /// Can't tell: not loaded, not parsed, or the call doesn't type-check.
+    Unknown,
+    /// A function, with its owners (none for a free function).
+    Function(Vec<Owner>),
+    /// Something that isn't a function (a module, a field, a constant).
+    NotAFunction,
+}
+
+pub trait Resolver {
+    /// Resolve every query; the answer at index `i` is for `queries[i]`.
+    fn resolve(&self, queries: &[Query]) -> Vec<Resolution>;
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Refined {
     pub confirmed: usize,
     pub dropped: usize,
+    /// Left as they were (found through an import, so the name match stands).
     pub unresolved: usize,
 }
 
-/// Confirm or drop method findings whose rule names an `owner`. `ws_root` turns the
-/// findings' relative paths back into the paths the resolver knows.
+/// Does the finding depend on a resolver?
+pub fn needs_resolver(f: &Finding) -> bool {
+    f.rule.kind == Kind::Method && !f.rule.owner.is_empty()
+}
+
+/// The queries for the findings that need a resolver, in report order. Empty means
+/// there's nothing to resolve (and no need to load one).
+pub fn queries(reports: &[PackageReport], ws_root: &Path) -> Vec<Query> {
+    reports
+        .iter()
+        .flat_map(|r| &r.findings)
+        .filter(|f| needs_resolver(f))
+        .map(|f| Query { file: ws_root.join(&f.file), line: f.line, column: f.column })
+        .collect()
+}
+
+/// Confirm or drop method findings whose rule names an `owner`.
 pub fn refine(reports: &mut [PackageReport], ws_root: &Path, resolver: &dyn Resolver) -> Refined {
+    let queries = queries(reports, ws_root);
+    if queries.is_empty() {
+        return Refined::default();
+    }
+    let answers = resolver.resolve(&queries);
+    apply(reports, answers)
+}
+
+/// Settle the findings with the answers to [`queries`] (`Unknown` for any missing, e.g.
+/// when no resolver could be loaded).
+pub fn apply(reports: &mut [PackageReport], answers: Vec<Resolution>) -> Refined {
     let mut stats = Refined::default();
+    let mut answers = answers.into_iter();
     for report in reports {
         report.findings.retain_mut(|f| {
-            if f.rule.kind != Kind::Method || f.rule.owner.is_empty() {
+            if !needs_resolver(f) {
                 return true;
             }
-            let Some(owners) = resolver.method_owners(&ws_root.join(&f.file), f.line, f.column) else {
-                stats.unresolved += 1;
-                return true;
+            let found = match answers.next().unwrap_or(Resolution::Unknown) {
+                Resolution::Unknown => {
+                    if f.unconfirmed {
+                        stats.dropped += 1;
+                        return false;
+                    }
+                    stats.unresolved += 1;
+                    return true;
+                }
+                Resolution::NotAFunction => None,
+                Resolution::Function(owners) => {
+                    f.rule.owner.iter().find(|o| owners.iter().any(|owner| matches(o, owner)))
+                }
             };
-            let found = f.rule.owner.iter().find(|o| owners.iter().any(|owner| matches(o, owner)));
             match found {
                 Some(o) => {
                     stats.confirmed += 1;
+                    f.unconfirmed = false;
                     f.detail.get_or_insert_with(|| format!("resolved to `{o}`"));
                     true
                 }
@@ -80,6 +140,66 @@ mod tests {
 
     fn owner(krate: &str, name: &str) -> Owner {
         Owner { krate: krate.into(), name: name.into() }
+    }
+
+    fn report(lines: &[(usize, bool)]) -> PackageReport {
+        let rule = crate::rules::parse(
+            "test",
+            r#"
+            [[rule]]
+            id = "rand/gen"
+            kind = "method"
+            category = "upgrade"
+            names = ["gen"]
+            owner = ["rand::Rng"]
+            message = "renamed"
+            "#,
+        )
+        .unwrap()
+        .remove(0);
+        let findings = lines
+            .iter()
+            .map(|&(line, unconfirmed)| Finding {
+                rule: rule.clone(),
+                level: crate::Level::Warn,
+                file: "src/lib.rs".into(),
+                line,
+                column: 1,
+                end_line: line,
+                end_column: 4,
+                source_line: String::new(),
+                snippet: String::new(),
+                detail: None,
+                note: None,
+                fix: None,
+                unconfirmed,
+            })
+            .collect();
+        PackageReport {
+            name: "t".into(),
+            version: "0.0.0".into(),
+            edition: 2021,
+            rust_version: String::new(),
+            findings,
+            coverage: Default::default(),
+        }
+    }
+
+    #[test]
+    fn only_disproved_or_unconfirmed_findings_are_dropped() {
+        let mut reports = [report(&[(1, false), (2, true), (3, false), (4, false), (5, true), (6, false)])];
+        let answers = vec![
+            Resolution::Unknown,                              // imported: name match stands
+            Resolution::Unknown,                              // no import, unsettled: drop
+            Resolution::NotAFunction,                         // drop
+            Resolution::Function(vec![]),                     // free function: drop
+            Resolution::Function(vec![owner("rand", "Rng")]), // no import, confirmed: keep
+            Resolution::Function(vec![owner("app", "Codegen")]),
+        ];
+        let stats = apply(&mut reports, answers);
+        let kept: Vec<(usize, bool)> = reports[0].findings.iter().map(|f| (f.line, f.unconfirmed)).collect();
+        assert_eq!(kept, [(1, false), (5, false)]);
+        assert_eq!(stats, Refined { confirmed: 1, dropped: 4, unresolved: 1 });
     }
 
     #[test]

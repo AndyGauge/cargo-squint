@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["cargo-modernize", "modernize-battery-pack", "modernize-ecosystem", "cargo-modernize-lsp", "cargo-modernize-ra"]
-exclude = ["cargo-modernize/tests/fixtures"]
+exclude = ["cargo-modernize/tests/fixtures", "cargo-modernize-ra/tests/fixtures"]
 
 [workspace.package]
 edition = "2024"
