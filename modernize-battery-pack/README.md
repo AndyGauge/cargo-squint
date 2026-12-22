@@ -13,13 +13,10 @@ Bring an existing crate up to date with the Rust ecosystem. A [battery pack](htt
 cargo install --locked --git https://github.com/AndyGauge/cargo-modernize cargo-modernize
 cargo modernize            # report
 cargo modernize --fix      # apply renames + version bumps, then re-check
+cargo bp add modernize     # add the modern replacements this pack curates
 ```
 
-The `cargo-modernize` on crates.io is a different project, so install from git. This pack isn't published yet either, so add it from a checkout of the repository rather than with a bare `cargo bp add modernize`:
-
-```sh
-cargo bp add modernize --path path/to/cargo-modernize/modernize-battery-pack
-```
+The `cargo-modernize` on crates.io is a different project, so install the tool from git. Recipes for configuring it per folder: <https://andygauge.github.io/cargo-modernize/>.
 
 ## What the pack adds
 

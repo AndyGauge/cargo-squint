@@ -6,6 +6,8 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 readme = "README.md"
+repository = "https://github.com/AndyGauge/cargo-modernize"
+homepage = "https://andygauge.github.io/cargo-modernize/"
 keywords = ["battery-pack", "modernize", "upgrade", "migration"]
 
 # The modern replacements cargo-modernize points you at. `cargo bp add modernize`

@@ -5,7 +5,7 @@ description: Bring an existing Rust crate up to date (dependency upgrade plans, 
 
 # Modernize a crate
 
-> **Prerequisites:** `cargo install --locked --git https://github.com/AndyGauge/cargo-modernize cargo-modernize` (the `cargo-modernize` on crates.io is a different project). Optionally, from a checkout of that repository: `cargo bp add modernize --path <checkout>/modernize-battery-pack` (the pack isn't on crates.io yet).
+> **Prerequisites:** `cargo install --locked --git https://github.com/AndyGauge/cargo-modernize cargo-modernize` (the `cargo-modernize` on crates.io is a different project). Optionally `cargo bp add modernize` for the modern replacement crates.
 
 ## 1. Survey
 
