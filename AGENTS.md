@@ -63,7 +63,13 @@ modernize/                              # workspace root
   .claude/skills/                       # same skills mirrored for Claude
     application-errors/, ..., writing-modernize-rules/
 
+  site/                                 # Zola docs site → GitHub Pages (.github/workflows/pages.yml)
+    content/recipes/*.md                # tested .modernize recipes (cargo-modernize-ra/tests/recipes.rs)
+    sync.py                             # copies README, AGENTS, docs/, skills into content/docs/ (generated)
+    templates/, static/style.css        # Zola 0.23: Tera 2 templates (no macros; partials via include)
+
   .github/workflows/ecosystem.yml       # weekly ecosystem data regeneration + PR
+  .github/workflows/pages.yml           # build the site on PRs, publish it from main
 ```
 
 ## How to build and test
@@ -133,6 +139,11 @@ Project rules (`[[rule]]` tables) can also be defined in a `.modernize` file. Th
 6. Source every rule from the crate's CHANGELOG, deprecation attributes, or upgrade guide, and cite it in `docs`.
 
 See `modernize-battery-pack/skills/writing-modernize-rules/SKILL.md` for the full skill.
+
+### Adding a recipe to the docs site
+1. Add `site/content/recipes/<slug>.md` with front matter (`title`, `description`, `date`, `weight`, `[taxonomies] topics`).
+2. Label each file block on its first line (`# src/legacy/.modernize`, `// src/lib.rs`) and add a `# findings` block (`FILE:LINE LEVEL RULE  OLD → NEW`); line numbers count the label line as line 1.
+3. `cargo test -p cargo-modernize-ra --test recipes` must pass; `python3 site/sync.py && (cd site && zola build)` must build.
 
 ### Running a modernization pass on an external crate
 1. `cargo modernize --format json > modernize.json` to survey.

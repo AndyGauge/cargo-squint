@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+{% set recipes = get_section(path="recipes/_index.md") %}
+{% set docs = get_section(path="docs/_index.md") %}
+{% set topics = get_taxonomy(kind="topics") %}
+<section class="hero">
+  <h1>Configure modernization per folder</h1>
+  <div class="hero-text">{{ section.content | safe }}</div>
+  <div class="chips">
+    {% for t in topics.items %}<a class="chip" href="{{ t.permalink }}">{{ t.name }} <span class="count">{{ t.pages | length }}</span></a>{% endfor %}
+  </div>
+</section>
+<section>
+  <div class="feed-head">
+    <h2>Latest</h2>
+    <a class="feed-link" href="{{ get_url(path='atom.xml', trailing_slash=false) }}">Subscribe (Atom)</a>
+  </div>
+  {# Newest first; same-day entries keep their curated order (recipes, then docs). #}
+  {% set all = [...recipes.pages, ...docs.pages] | reverse | sort(attribute="date") | reverse %}
+  {% for page in all %}{% include "partials/entry.html" %}{% endfor %}
+</section>
+{% endblock content %}

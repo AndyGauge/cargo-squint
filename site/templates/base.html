@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ config.title }}{% endblock title %}</title>
+  <meta name="description" content="{% block description %}{{ config.description }}{% endblock description %}">
+  <link rel="stylesheet" href="{{ get_url(path='style.css', cachebust=true) }}">
+  <link rel="alternate" type="application/atom+xml" title="{{ config.title }}" href="{{ get_url(path='atom.xml', trailing_slash=false) }}">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="{{ get_url(path='@/_index.md') }}"><span class="brand-mark">⟳</span> cargo modernize</a>
+      <nav>
+        <a href="{{ get_url(path='@/recipes/_index.md') }}">Recipes</a>
+        <a href="{{ get_url(path='@/docs/_index.md') }}">Docs</a>
+        <a href="{{ get_url(path='topics') }}">Topics</a>
+        <a href="{{ get_url(path='atom.xml', trailing_slash=false) }}" title="Atom feed">Feed</a>
+        <a href="{{ config.extra.repo }}">GitHub</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    {% block content %}{% endblock content %}
+  </main>
+  <footer class="wrap foot">
+    Built from <a href="{{ config.extra.repo }}">{{ config.extra.repo | replace(from="https://github.com/", to="") }}</a>.
+    Every recipe is checked by CI against the tool it describes.
+  </footer>
+</body>
+</html>

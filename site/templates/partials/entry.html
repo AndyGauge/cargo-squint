@@ -1,0 +1,12 @@
+{# One feed entry; expects `page` in the context. #}
+<article class="entry">
+  <div class="entry-meta">
+    {% if page.components[0] == "recipes" %}<span class="kind kind-recipe">Recipe</span>{% else %}<span class="kind kind-doc">Doc</span>{% endif %}
+    <time datetime="{{ page.date }}">{{ page.date | date(format="%b %e, %Y") }}</time>
+  </div>
+  <h3><a href="{{ page.permalink }}">{{ page.title }}</a></h3>
+  {% if page.description %}<p>{{ page.description }}</p>{% endif %}
+  {% if page.taxonomies?.topics %}
+  <div class="chips">{% for t in page.taxonomies.topics %}<a class="chip" href="{{ get_taxonomy_url(kind='topics', term=t) }}">{{ t }}</a>{% endfor %}</div>
+  {% endif %}
+</article>
