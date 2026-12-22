@@ -5,8 +5,9 @@ description = "Type-aware resolver for cargo-modernize, built on rust-analyzer's
 edition.workspace = true
 license.workspace = true
 publish = false
-# rust-version is not inherited: the ra_ap crates track recent stable Rust, and this
-# crate is kept separate so cargo-modernize itself keeps its MSRV.
+# Not inherited: the ra_ap crates track recent stable Rust (0.0.373 needs 1.98), and this
+# crate is kept separate so cargo-modernize itself keeps the workspace's rust-version.
+rust-version = "1.98"
 
 [dependencies]
 anyhow = "1"

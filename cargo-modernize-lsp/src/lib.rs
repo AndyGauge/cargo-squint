@@ -5,7 +5,6 @@
 
 pub mod diagnostics;
 pub mod server;
-#[cfg(feature = "typed")]
 pub mod typed;
 
 pub use server::ModernizeServer;

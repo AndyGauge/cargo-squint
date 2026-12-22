@@ -1,13 +1,9 @@
 [package]
 name = "cargo-modernize-lsp"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
-rust-version = "1.88"
-
-[features]
-# Confirm method findings with rust-analyzer (`cargo-modernize-ra`). Off by default: the
-# ra_ap crates need Rust 1.98, newer than this crate's rust-version.
-typed = ["dep:cargo-modernize-ra"]
+# Typed diagnostics use rust-analyzer (`cargo-modernize-ra`), whose ra_ap crates need 1.98.
+rust-version = "1.98"
 
 [dependencies]
 tower-lsp = "0.19"
@@ -20,6 +16,6 @@ semver = "1"
 
 # Path dependency to the modernization crate in this workspace
 cargo-modernize = { path = "../cargo-modernize" }
-cargo-modernize-ra = { path = "../cargo-modernize-ra", optional = true }
+cargo-modernize-ra = { path = "../cargo-modernize-ra" }
 
 [dev-dependencies]

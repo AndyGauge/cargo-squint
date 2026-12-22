@@ -1,8 +1,7 @@
 //! Drive the real server over stdio, like an editor: open the decoys fixture, check that
 //! rust-analyzer settles every `// expect:` line, then time keystrokes until their
-//! diagnostics arrive. `cargo test -p cargo-modernize-lsp --features typed --release -- --nocapture`
-//! prints the latencies.
-#![cfg(feature = "typed")]
+//! diagnostics arrive. `cargo test -p cargo-modernize-lsp --release -- --nocapture` prints
+//! the latencies.
 
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -199,7 +198,7 @@ fn typed_diagnostics_track_edits() {
 }
 
 /// `MODERNIZE_LSP_BENCH_FILE=/abs/src/x.rs MODERNIZE_LSP_BENCH_LINE=N cargo test --release
-/// -p cargo-modernize-lsp --features typed --test typed bench -- --ignored --nocapture`:
+/// -p cargo-modernize-lsp --test typed bench -- --ignored --nocapture`:
 /// insert a statement at line N (inside a function) on each keystroke of a real crate.
 #[test]
 #[ignore]

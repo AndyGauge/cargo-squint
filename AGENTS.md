@@ -6,7 +6,7 @@ This repository is **`cargo modernize`**: a `cargo` subcommand that finds Rust c
 
 ```
 modernize/                              # workspace root
-  Cargo.toml                            # workspace: edition 2024, rust-version 1.85
+  Cargo.toml                            # workspace: edition 2024, rust-version 1.88
   Cargo.lock
   README.md
   AGENTS.md                             # this file
@@ -35,9 +35,9 @@ modernize/                              # workspace root
     src/main.rs                         # cargo-modernize-ra [DIR]: typed scan, refine, print verdicts + timings
     tests/decoys.rs                     # checks every `// expect:` line in tests/fixtures/decoys
 
-  cargo-modernize-lsp/                  # language server (tower-lsp); `--features typed` adds rust-analyzer
+  cargo-modernize-lsp/                  # language server (tower-lsp) with typed diagnostics; rust-version 1.98
     src/diagnostics.rs                  # scans buffers with the real package (crate rules, versions), UTF-16 ranges
-    src/server.rs                       # publish per edit; with typed, waits ≤250ms for verdicts, else follows up
+    src/server.rs                       # publish per edit; waits ≤250ms for typed verdicts, else follows up
     src/typed.rs                        # rust-analyzer thread: applies edit bursts, answers newest request per doc
     tests/typed.rs                      # stdio test: expect lines + keystroke latency; `bench` (ignored) for real crates
 
@@ -146,7 +146,7 @@ See `modernize-battery-pack/skills/modernize-crate/SKILL.md` for the full skill.
 
 ## Conventions and gotchas
 
-- **Edition 2024, rust-version 1.85** for the workspace. Don't raise `rust-version` on other crates without asking — it's a compatibility promise to downstream users.
+- **Edition 2024, rust-version 1.88** for the workspace. `cargo-modernize-ra` and `cargo-modernize-lsp` need 1.98 (the `ra_ap_*` crates) and declare it themselves; keep rust-analyzer out of the other crates so they keep 1.88. Don't raise `rust-version` without asking — it's a compatibility promise to downstream users, and a raise is a semver bump.
 - **No type information**: method rules match by name in files that import the crate, gated by version. They can't tell `Option::map_or` from another type's `map_or` — that's why they're opinions.
 - **No glob-import resolution**: paths are resolved through explicit `use` imports only.
 - **Macro bodies**: only expression-list or statement macros are scanned (e.g. `println!`, `vec!`, `assert!`). Bodies like `lazy_static! { static ref … }` aren't scanned.
