@@ -162,6 +162,10 @@ impl Resolver for RaResolver {
         let files: Vec<(FileId, Vec<usize>)> =
             by_file.into_iter().filter_map(|(file, indices)| Some((self.file_id(file)?, indices))).collect();
         let mut out = vec![Resolution::Unknown; queries.len()];
+        // No query is in a known file (none at all, or files created since loading).
+        if files.is_empty() {
+            return out;
+        }
         let workers = self.threads.min(files.len()).max(1);
         let chunk = files.len().div_ceil(workers);
         std::thread::scope(|scope| {

@@ -80,3 +80,13 @@ fn the_cli_helper_gives_the_same_answers() {
     // A language server for the fixture may be running in another test; either is fine.
     assert_ne!(resolver.via.get(), remote::Via::Nothing);
 }
+
+/// Files rust-analyzer doesn't know (created since it loaded) and empty batches are
+/// answered `Unknown`, not a panic that would take the language server's thread down.
+#[test]
+fn unknown_files_and_empty_batches_are_unknown() {
+    let ra = RaResolver::load(&fixture(), &Options::default()).unwrap();
+    assert!(ra.resolve(&[]).is_empty());
+    let q = cargo_modernize::resolve::Query { file: fixture().join("src/new_file.rs"), line: 1, column: 1 };
+    assert_eq!(ra.resolve(&[q]), vec![cargo_modernize::resolve::Resolution::Unknown]);
+}

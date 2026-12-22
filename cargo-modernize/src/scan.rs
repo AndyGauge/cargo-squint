@@ -1103,7 +1103,8 @@ impl<'a> Scanner<'a> {
         let Some((resolved, offset)) = self.resolve(segs, leading_colon) else {
             return;
         };
-        for i in self.indices(|r| kinds.contains(&r.kind)) {
+        // Attribute rules about an argument's value are checked in `check_attribute_arguments`.
+        for i in self.indices(|r| kinds.contains(&r.kind) && r.argument.is_none()) {
             let rule = self.rules[i].rule;
             let Some(pat) = rule.segs.iter().find(|p| resolved.starts_with(p)) else {
                 continue;
