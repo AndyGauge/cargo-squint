@@ -11,11 +11,12 @@
 
 use crate::rules::Kind;
 use crate::scan::{Finding, PackageReport};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 /// A trait or type a called method belongs to. A method of a trait impl has two: the
 /// trait (in its crate) and the self type (in the impl's crate).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Owner {
     /// The defining crate, e.g. `rand` or `core`.
     pub krate: String,
@@ -24,7 +25,7 @@ pub struct Owner {
 }
 
 /// A method name in a file: 1-based `line`, and `column` in chars.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Query {
     pub file: PathBuf,
     pub line: usize,
@@ -32,7 +33,7 @@ pub struct Query {
 }
 
 /// What a resolver found at a [`Query`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Resolution {
     /// Can't tell: not loaded, not parsed, or the call doesn't type-check.
     Unknown,

@@ -24,6 +24,8 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Condvar, Mutex};
 use std::path::Path;
 
+pub mod shared;
+
 #[derive(Debug, Clone)]
 pub struct Options {
     /// Run build scripts, for code that `include!`s their output. Uses the workspace's
@@ -117,6 +119,28 @@ impl RaResolver {
             self.db.set_file_text(id, text);
         }
         true
+    }
+
+    /// Reload the workspace's own files (under `root`, outside `target/`) whose text on
+    /// disk differs from the database's, e.g. after a checkout or a `--fix`. Returns how
+    /// many changed. Files created since loading aren't known and stay unresolved.
+    pub fn sync_from_disk(&mut self, root: &Path) -> usize {
+        let target = root.join("target");
+        let files: Vec<(FileId, std::path::PathBuf)> = self
+            .vfs
+            .iter()
+            .filter_map(|(id, path)| Some((id, AsRef::<Path>::as_ref(path.as_path()?).to_path_buf())))
+            .filter(|(_, path)| path.starts_with(root) && !path.starts_with(&target))
+            .collect();
+        let mut changed = 0;
+        for (id, path) in files {
+            let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            if **self.db.file_text(id).text(&self.db) != *text {
+                self.db.set_file_text(id, &text);
+                changed += 1;
+            }
+        }
+        changed
     }
 
     fn file_id(&self, file: &Path) -> Option<FileId> {

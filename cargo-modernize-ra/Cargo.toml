@@ -11,6 +11,8 @@ rust-version = "1.98"
 
 [dependencies]
 anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 cargo-modernize = { path = "../cargo-modernize" }
 # All ra_ap crates are published together weekly with no semver; pin them to one release.
 ra_ap_hir = "=0.0.373"

@@ -3,6 +3,7 @@
 //! diagnostics arrive. `cargo test -p cargo-modernize-lsp --release -- --nocapture` prints
 //! the latencies.
 
+use cargo_modernize::resolve::{Owner, Query, Resolution};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -182,7 +183,27 @@ fn typed_diagnostics_track_edits() {
     let diagnostics = client.diagnostics(1);
     assert_eq!(owner_hits(&diagnostics), expected(&text));
 
-    let mut version = 1;
+    // An unsaved edit makes the decoy a real call in the editor...
+    let decoy = "Codegen.gen(); // expect: none";
+    let line = text.lines().position(|l| l.contains(decoy)).unwrap();
+    let column = text.lines().nth(line).unwrap().find("gen()").unwrap() + 1;
+    let edited = text.replace(decoy, "rng.gen(); // expect: none");
+    let flagged = |client: &mut Client, version: i64| {
+        client.notify("textDocument/didChange", json!({"textDocument": {"uri": uri, "version": version},
+            "contentChanges": [{"text": edited}]}));
+        owner_hits(&client.diagnostics(version)).contains(&(line as u64, "rand/gen".to_owned()))
+    };
+    assert!(flagged(&mut client, 2));
+    // ...but another process sharing this rust-analyzer gets the saved file,
+    let ws_root = cargo_modernize::project::load(Some(&root.join("Cargo.toml"))).unwrap().root;
+    let t = Instant::now();
+    let answers = cargo_modernize_ra::shared::query(&ws_root, &[Query { file: file.clone(), line: line + 1, column }]).unwrap();
+    println!("shared query from another process: {:?}", t.elapsed());
+    assert_eq!(answers, vec![Resolution::Function(vec![Owner { krate: "decoys".into(), name: "Codegen".into() }])]);
+    // ...and the editor's buffer is back for the next keystroke.
+    assert!(flagged(&mut client, 3));
+
+    let mut version = 3;
     keystrokes(&mut client, &uri, &text, &mut version, true);
     drop(client);
 

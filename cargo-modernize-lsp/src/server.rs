@@ -195,7 +195,7 @@ impl Inner {
             let typed = Typed::spawn(root, move |result| {
                 handle.spawn(async move {
                     let message = match result {
-                        Ok(took) => format!("cargo-modernize: rust-analyzer ready in {took:?}"),
+                        Ok(status) => format!("cargo-modernize: {status}"),
                         Err(e) => format!("cargo-modernize: rust-analyzer failed to load: {e}"),
                     };
                     inner.client.log_message(MessageType::INFO, message).await;
@@ -293,6 +293,9 @@ impl LanguageServer for ModernizeServer {
     }
 
     async fn shutdown(&self) -> tower_lsp::jsonrpc::Result<()> {
+        if let Some(typed) = self.inner.typed() {
+            typed.unshare();
+        }
         Ok(())
     }
 

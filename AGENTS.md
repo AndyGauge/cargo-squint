@@ -32,13 +32,15 @@ modernize/                              # workspace root
 
   cargo-modernize-ra/                   # type-aware Resolver on rust-analyzer (ra_ap_* =0.0.373, needs Rust 1.98)
     src/lib.rs                          # RaResolver: load, prepare (parallel def maps/impls), resolve queries per file
-    src/main.rs                         # cargo-modernize-ra [DIR]: typed scan, refine, print verdicts + timings
+    src/shared.rs                       # one warm rust-analyzer per workspace: Unix socket server/client
+    src/main.rs                         # cargo-modernize-ra [DIR]: typed scan, refine (asks a running LSP first)
     tests/decoys.rs                     # checks every `// expect:` line in tests/fixtures/decoys
 
   cargo-modernize-lsp/                  # language server (tower-lsp) with typed diagnostics; rust-version 1.98
     src/diagnostics.rs                  # scans buffers with the real package (crate rules, versions), UTF-16 ranges
     src/server.rs                       # publish per edit; waits ≤250ms for typed verdicts, else follows up
-    src/typed.rs                        # rust-analyzer thread: applies edit bursts, answers newest request per doc
+    src/typed.rs                        # rust-analyzer thread: edit bursts, newest request per doc; serves shared
+                                        #   queries against disk text (buffers swapped out and back)
     tests/typed.rs                      # stdio test: expect lines + keystroke latency; `bench` (ignored) for real crates
 
   modernize-ecosystem/                  # generates rules/ecosystem.toml (latest versions, RustSec status, successors)
