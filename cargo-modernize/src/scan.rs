@@ -182,8 +182,54 @@ pub struct Context<'a> {
 }
 
 pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
-    let active: Vec<Active> = cx
-        .rules
+    let active = active_rules(pkg, cx);
+    let root_map = root_map(pkg);
+    let mut hits = manifest_hits(pkg, &active);
+    hits.extend(ecosystem_hits(pkg, cx, &active));
+    let mut coverage = Coverage::default();
+    let rel = |file: &Path| file.strip_prefix(cx.ws_root).unwrap_or(file).to_path_buf();
+    for file in source_files(&pkg.root) {
+        let text = match std::fs::read_to_string(&file) {
+            Ok(text) => text,
+            Err(e) => {
+                eprintln!("warning: skipping {}: {e}", file.display());
+                coverage.skipped.push(SkippedFile { file: rel(&file), lines: 0, error: e.to_string() });
+                continue;
+            }
+        };
+        match scan_text(&active, &root_map, pkg, cx, &file, &text) {
+            Ok(more) => hits.extend(more),
+            Err(e) => {
+                eprintln!("warning: skipping {}: {e}", file.display());
+                coverage.skipped.push(SkippedFile { file: rel(&file), lines: text.lines().count(), error: e.to_string() });
+                continue;
+            }
+        }
+        coverage.files += 1;
+        coverage.lines += text.lines().count();
+    }
+
+    Ok(PackageReport {
+        name: pkg.name.clone(),
+        version: pkg.version.clone(),
+        edition: pkg.edition,
+        rust_version: pkg.rust_version_str(),
+        findings: findings(hits, &active, cx.config, cx.ws_root),
+        coverage,
+    })
+}
+
+/// Scan one source file of `pkg` from `text` (e.g. an editor's unsaved buffer) instead of
+/// disk. Rules apply as in [`analyze`], with the package's real dependency versions; the
+/// manifest and ecosystem checks are left out. `Err` if the file doesn't parse.
+pub fn analyze_source(pkg: &Package, cx: &Context, file: &Path, text: &str) -> Result<Vec<Finding>, syn::Error> {
+    let active = active_rules(pkg, cx);
+    let hits = scan_text(&active, &root_map(pkg), pkg, cx, file, text)?;
+    Ok(findings(hits, &active, cx.config, cx.ws_root))
+}
+
+fn active_rules<'r>(pkg: &Package, cx: &Context<'r>) -> Vec<Active<'r>> {
+    cx.rules
         .iter()
         .filter(|r| {
             r.scope
@@ -198,60 +244,45 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
                 upcoming: a.upcoming,
             })
         })
-        .collect();
+        .collect()
+}
 
-    // Code refers to dependencies by their (possibly renamed) key; rules use the real crate name.
-    let root_map: HashMap<String, String> = pkg
-        .deps
+/// Code refers to dependencies by their (possibly renamed) key; rules use the real crate name.
+fn root_map(pkg: &Package) -> HashMap<String, String> {
+    pkg.deps
         .iter()
         .filter(|d| d.rename.is_some())
         .map(|d| (d.key().replace('-', "_"), d.name.replace('-', "_")))
-        .collect();
+        .collect()
+}
 
-    let mut hits = manifest_hits(pkg, &active);
-    hits.extend(ecosystem_hits(pkg, cx, &active));
-    let mut coverage = Coverage::default();
-    let rel = |file: &Path| file.strip_prefix(cx.ws_root).unwrap_or(file).to_path_buf();
-    for file in source_files(&pkg.root) {
-        let text = match std::fs::read_to_string(&file) {
-            Ok(text) => text,
-            Err(e) => {
-                eprintln!("warning: skipping {}: {e}", file.display());
-                coverage.skipped.push(SkippedFile { file: rel(&file), lines: 0, error: e.to_string() });
-                continue;
-            }
-        };
-        let ast = match syn::parse_file(&text) {
-            Ok(ast) => ast,
-            Err(e) => {
-                eprintln!("warning: skipping {}: {e}", file.display());
-                coverage.skipped.push(SkippedFile { file: rel(&file), lines: text.lines().count(), error: e.to_string() });
-                continue;
-            }
-        };
-        coverage.files += 1;
-        coverage.lines += text.lines().count();
-        let mut uses = UseCollector::default();
-        uses.visit_file(&ast);
-        let mut s = Scanner::new(&active, &root_map, &file, &text, uses.leaves, pkg, cx.rustc);
-        s.typed = cx.typed;
-        s.collect_enums(&ast);
-        s.visit_file(&ast);
-        hits.extend(s.out);
-    }
+fn scan_text(
+    active: &[Active],
+    root_map: &HashMap<String, String>,
+    pkg: &Package,
+    cx: &Context,
+    file: &Path,
+    text: &str,
+) -> Result<Vec<Hit>, syn::Error> {
+    let ast = syn::parse_file(text)?;
+    let mut uses = UseCollector::default();
+    uses.visit_file(&ast);
+    let mut s = Scanner::new(active, root_map, file, text, uses.leaves, pkg, cx.rustc);
+    s.typed = cx.typed;
+    s.collect_enums(&ast);
+    s.visit_file(&ast);
+    Ok(s.out)
+}
 
-    let findings = hits
-        .into_iter()
+/// Resolve levels and fixes; paths become relative to `ws_root`.
+fn findings(hits: Vec<Hit>, active: &[Active], config: &Config, ws_root: &Path) -> Vec<Finding> {
+    hits.into_iter()
         .filter_map(|h| {
             let a = &active[h.rule];
-            if a.rule
-                .scope
-                .as_ref()
-                .is_some_and(|s| !h.file.starts_with(s))
-            {
+            if a.rule.scope.as_ref().is_some_and(|s| !h.file.starts_with(s)) {
                 return None;
             }
-            let mut level = cx.config.level(a.rule, &h.file);
+            let mut level = config.level(a.rule, &h.file);
             if (h.beta || h.upcoming) && level > Level::Suggest {
                 level = Level::Suggest; // can't act on it with a stable toolchain yet
             }
@@ -269,109 +300,7 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
             (level != Level::Off).then(|| Finding {
                 rule: a.rule.clone(),
                 level,
-                file: h
-                    .file
-                    .strip_prefix(cx.ws_root)
-                    .unwrap_or(&h.file)
-                    .to_path_buf(),
-                line: h.start.line,
-                column: h.start.column + 1,
-                end_line: h.end.line,
-                end_column: h.end.column + 1,
-                snippet: h.source_line.trim().to_owned(),
-                source_line: h.source_line,
-                detail: h.detail,
-                note: h.note,
-                fix,
-                unconfirmed: h.unconfirmed,
-            })
-        })
-        .collect();
-
-    Ok(PackageReport {
-        name: pkg.name.clone(),
-        version: pkg.version.clone(),
-        edition: pkg.edition,
-        rust_version: pkg.rust_version_str(),
-        findings,
-        coverage,
-    })
-}
-
-/// Scan a single source string and return findings.
-///
-/// This is a simplified version of [`analyze`] for LSP/incremental use:
-/// it parses `source` directly instead of reading from disk, and skips
-/// manifest/ecosystem hits.
-pub fn scan_source(
-    path: &Path,
-    source: &str,
-    rules: &[Rule],
-    config: &Config,
-    rustc: Option<&Version>,
-) -> Vec<Finding> {
-    // Minimal package for rule applicability checks.
-    let pkg = Package {
-        name: "unknown".into(),
-        version: "0.0.0".into(),
-        root: path.parent().unwrap_or(Path::new("")).to_path_buf(),
-        manifest_path: PathBuf::new(),
-        workspace_manifest: PathBuf::new(),
-        edition: 2024,
-        rust_version: None,
-        deps: Vec::new(),
-    };
-
-    let active: Vec<Active> = rules
-        .iter()
-        .filter_map(|rule| {
-            rule.applies(&pkg, rustc).map(|a| Active {
-                rule,
-                note: a.note,
-                beta: a.beta,
-                upcoming: a.upcoming,
-            })
-        })
-        .collect();
-
-    let root_map: HashMap<String, String> = HashMap::new();
-
-    let Ok(ast) = syn::parse_file(source) else {
-        return Vec::new();
-    };
-
-    let mut uses = UseCollector::default();
-    uses.visit_file(&ast);
-
-    let mut s = Scanner::new(&active, &root_map, path, source, uses.leaves, &pkg, rustc);
-    s.collect_enums(&ast);
-    s.visit_file(&ast);
-    let hits = s.out;
-
-    hits.into_iter()
-        .filter_map(|h| {
-            let a = &active[h.rule];
-            if a.rule.scope.as_ref().is_some_and(|s| !path.starts_with(s)) {
-                return None;
-            }
-            let mut level = config.level(a.rule, path);
-            if (h.beta || h.upcoming) && level > Level::Suggest {
-                level = Level::Suggest;
-            }
-            let fix = h
-                .edits
-                .filter(|e| !e.is_empty() && !h.beta && !h.upcoming)
-                .map(|edits| Fix {
-                    dangerous: a.rule.fix == FixSafety::Dangerous
-                        || h.note
-                            .as_deref()
-                            .is_some_and(|n| n.contains("rust-version")),
-                    edits,
-                });
-            (level != Level::Off).then(|| Finding {
-                rule: a.rule.clone(),
-                level,
-                file: path.to_path_buf(),
+                file: h.file.strip_prefix(ws_root).unwrap_or(&h.file).to_path_buf(),
                 line: h.start.line,
                 column: h.start.column + 1,
                 end_line: h.end.line,
@@ -385,6 +314,30 @@ pub fn scan_source(
             })
         })
         .collect()
+}
+
+/// Scan a single source string outside any known package (no dependencies, so crate
+/// rules don't apply). Prefer [`analyze_source`] when the package is known.
+pub fn scan_source(
+    path: &Path,
+    source: &str,
+    rules: &[Rule],
+    config: &Config,
+    rustc: Option<&Version>,
+) -> Vec<Finding> {
+    let pkg = Package {
+        name: "unknown".into(),
+        version: "0.0.0".into(),
+        root: path.parent().unwrap_or(Path::new("")).to_path_buf(),
+        manifest_path: PathBuf::new(),
+        workspace_manifest: PathBuf::new(),
+        edition: 2024,
+        rust_version: None,
+        deps: Vec::new(),
+    };
+    let ecosystem = Ecosystem::default();
+    let cx = Context { ws_root: Path::new(""), rules, config, rustc, ecosystem: &ecosystem, lock: &[], typed: false };
+    analyze_source(&pkg, &cx, path, source).unwrap_or_default()
 }
 
 /// Crates nested inside a package that `cargo metadata` doesn't list as workspace

@@ -93,9 +93,30 @@ impl RaResolver {
             .filter_map(|f| self.file_id(f))
             .flat_map(|id| relevant_crates(db, id).iter().copied())
             .collect();
-        let scope: HashSet<base_db::Crate> = roots.into_iter().flat_map(|c| c.transitive_deps(db)).collect();
+        self.prime_closure(roots);
+    }
 
-        prime(db, &scope, self.threads);
+    /// [`Self::prepare`] for every workspace member: what a long-lived process (the LSP)
+    /// does once after loading, so the first query after an edit is already warm.
+    pub fn prepare_workspace(&self) {
+        let db = &self.db;
+        self.prime_closure(base_db::all_crates(db).iter().copied().filter(|c| c.data(db).origin.is_local()).collect());
+    }
+
+    fn prime_closure(&self, roots: HashSet<base_db::Crate>) {
+        let scope: HashSet<base_db::Crate> = roots.into_iter().flat_map(|c| c.transitive_deps(&self.db)).collect();
+        prime(&self.db, &scope, self.threads);
+    }
+
+    /// Replace a file's text, e.g. with an editor's unsaved buffer; later queries see it,
+    /// and only what depends on the file is recomputed. `false` if the file isn't part of
+    /// the loaded workspace (a new file needs a reload).
+    pub fn set_file_text(&mut self, file: &Path, text: &str) -> bool {
+        let Some(id) = self.file_id(file) else { return false };
+        if &**self.db.file_text(id).text(&self.db) != text {
+            self.db.set_file_text(id, text);
+        }
+        true
     }
 
     fn file_id(&self, file: &Path) -> Option<FileId> {

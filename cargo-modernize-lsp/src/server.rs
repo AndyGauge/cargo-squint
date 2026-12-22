@@ -1,98 +1,237 @@
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
+#[cfg(feature = "typed")]
+use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use tower_lsp::lsp_types::*;
 use tower_lsp::{Client, LanguageServer};
 
 use crate::diagnostics::{DiagnosticEngine, Finding};
+#[cfg(feature = "typed")]
+use crate::typed::Typed;
+
+/// How long a keystroke's diagnostics wait for rust-analyzer before the syntactic ones
+/// go out (the typed ones follow when ready). Warm answers take milliseconds.
+#[cfg(feature = "typed")]
+const TYPED_WAIT: Duration = Duration::from_millis(250);
 
 pub struct ModernizeServer {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
     client: Client,
-    documents: Arc<RwLock<HashMap<Url, String>>>,
-    engine: DiagnosticEngine,
+    documents: RwLock<HashMap<Url, Doc>>,
+    /// Replaced once the workspace is loaded.
+    engine: RwLock<Arc<DiagnosticEngine>>,
+    root: OnceLock<PathBuf>,
+    #[cfg(feature = "typed")]
+    typed: OnceLock<Typed>,
+}
+
+struct Doc {
+    text: String,
+    version: Option<i32>,
+    /// What was last published, for hover.
+    findings: Vec<Finding>,
 }
 
 impl ModernizeServer {
     pub fn new(client: Client) -> Self {
         Self {
-            client,
-            documents: Arc::new(RwLock::new(HashMap::new())),
-            engine: DiagnosticEngine::new(),
+            inner: Arc::new(Inner {
+                client,
+                documents: RwLock::new(HashMap::new()),
+                engine: RwLock::new(Arc::new(DiagnosticEngine::new())),
+                root: OnceLock::new(),
+                #[cfg(feature = "typed")]
+                typed: OnceLock::new(),
+            }),
+        }
+    }
+}
+
+impl Inner {
+    #[cfg(feature = "typed")]
+    fn typed(&self) -> Option<&Typed> {
+        self.typed.get()
+    }
+
+    /// Scan the document, settle its method findings with rust-analyzer when it's loaded,
+    /// and publish.
+    async fn publish(&self, url: &Url) {
+        let Some((text, version)) = self.documents.read().await.get(url).map(|d| (d.text.clone(), d.version)) else {
+            return;
+        };
+        let Ok(path) = url.to_file_path() else { return };
+        let engine = self.engine.read().await.clone();
+        #[cfg(feature = "typed")]
+        let typed = self.typed().filter(|t| t.is_ready());
+        #[cfg(not(feature = "typed"))]
+        let typed: Option<()> = None;
+        #[cfg(feature = "typed")]
+        let started = Instant::now();
+        #[cfg_attr(not(feature = "typed"), allow(unused_mut))]
+        let mut findings = engine.scan(&path, &text, typed.is_some());
+
+        #[cfg(feature = "typed")]
+        if let Some(typed) = typed {
+            let queries = DiagnosticEngine::queries(&path, &findings);
+            if !queries.is_empty() {
+                let count = queries.len();
+                let mut pending = Box::pin(typed.resolve(url.clone(), queries));
+                let answers = match tokio::time::timeout(TYPED_WAIT, &mut pending).await {
+                    Ok(answers) => answers,
+                    Err(_) => {
+                        self.send(url, version, &text, findings.iter().filter(|f| !f.unconfirmed)).await;
+                        pending.await
+                    }
+                };
+                // `None`: a newer edit of this document took over.
+                let Some(answers) = answers else { return };
+                let stats = cargo_modernize::resolve::apply_to(&mut findings, answers);
+                self.client
+                    .log_message(
+                        MessageType::LOG,
+                        format!(
+                            "typed v{}: {count} quer(ies) in {:?}: {} confirmed, {} dropped, {} unresolved",
+                            version.unwrap_or(-1),
+                            started.elapsed(),
+                            stats.confirmed,
+                            stats.dropped,
+                            stats.unresolved
+                        ),
+                    )
+                    .await;
+            }
+        }
+        // Unconfirmed findings only exist for a resolver to confirm.
+        self.send(url, version, &text, findings.iter().filter(|f| !f.unconfirmed)).await;
+    }
+
+    /// Publish, unless the document changed since `version` was scanned.
+    async fn send(
+        &self,
+        url: &Url,
+        version: Option<i32>,
+        text: &str,
+        findings: impl Iterator<Item = &cargo_modernize::scan::Finding>,
+    ) {
+        let converted: Vec<Finding> = findings.map(|f| DiagnosticEngine::convert(f, text)).collect();
+        let diagnostics = converted.iter().map(diagnostic).collect();
+        {
+            let mut docs = self.documents.write().await;
+            match docs.get_mut(url) {
+                Some(doc) if doc.version == version => doc.findings = converted,
+                _ => return,
+            }
+        }
+        self.client.publish_diagnostics(url.clone(), diagnostics, version).await;
+    }
+
+    async fn republish_all(&self) {
+        let urls: Vec<Url> = self.documents.read().await.keys().cloned().collect();
+        for url in urls {
+            self.publish(&url).await;
         }
     }
 
-    async fn publish_diagnostics(&self, url: &Url) {
-        let docs = self.documents.read().await;
-        let source = match docs.get(url) {
-            Some(s) => s.clone(),
-            None => return,
-        };
-        drop(docs);
+    /// Load the workspace for crate-aware rules, then rust-analyzer in the background.
+    async fn load(self: Arc<Self>) {
+        let Some(root) = self.root.get().cloned() else { return };
+        let loaded = tokio::task::spawn_blocking(move || DiagnosticEngine::load(&root)).await;
+        match loaded {
+            Ok(Ok(engine)) => {
+                let root = engine.workspace_root().map(|r| r.display().to_string()).unwrap_or_default();
+                *self.engine.write().await = Arc::new(engine);
+                self.client.log_message(MessageType::INFO, format!("cargo-modernize: workspace loaded: {root}")).await;
+            }
+            Ok(Err(e)) => self.client.log_message(MessageType::WARNING, format!("cargo-modernize: no workspace: {e:#}")).await,
+            Err(e) => self.client.log_message(MessageType::ERROR, format!("cargo-modernize: {e}")).await,
+        }
+        self.republish_all().await;
 
-        let findings = self.engine.scan(url.path(), &source);
-        let diagnostics: Vec<Diagnostic> = findings
-            .into_iter()
-            .map(|f| self.finding_to_diagnostic(url, &source, &f))
-            .collect();
-
-        self.client
-            .publish_diagnostics(url.clone(), diagnostics, None)
-            .await;
+        #[cfg(feature = "typed")]
+        {
+            if std::env::var("CARGO_MODERNIZE_TYPED").is_ok_and(|v| v == "0") {
+                return;
+            }
+            let Some(root) = self.engine.read().await.workspace_root().map(PathBuf::from) else { return };
+            let handle = tokio::runtime::Handle::current();
+            let inner = self.clone();
+            let typed = Typed::spawn(root, move |result| {
+                handle.spawn(async move {
+                    let message = match result {
+                        Ok(took) => format!("cargo-modernize: rust-analyzer ready in {took:?}"),
+                        Err(e) => format!("cargo-modernize: rust-analyzer failed to load: {e}"),
+                    };
+                    inner.client.log_message(MessageType::INFO, message).await;
+                    inner.republish_all().await;
+                });
+            });
+            let _ = self.typed.set(typed);
+            // Edits from before the worker existed.
+            if let Some(typed) = self.typed() {
+                for (url, doc) in self.documents.read().await.iter() {
+                    if let Ok(path) = url.to_file_path() {
+                        typed.change(path, doc.text.clone());
+                    }
+                }
+            }
+        }
     }
 
-    fn finding_to_diagnostic(&self, url: &Url, source: &str, f: &Finding) -> Diagnostic {
-        let range = byte_pos_to_lsp_range(&source, f.span.0, f.span.1);
-
-        let severity = match f.level {
-            cargo_modernize::Level::Deny => DiagnosticSeverity::ERROR,
-            cargo_modernize::Level::Warn => DiagnosticSeverity::WARNING,
-            cargo_modernize::Level::Suggest => DiagnosticSeverity::HINT,
-            cargo_modernize::Level::Off => DiagnosticSeverity::INFORMATION,
-        };
-
-        let mut related: Option<Vec<DiagnosticRelatedInformation>> = None;
-        if let Some(new_way) = &f.suggestion {
-            related = Some(vec![DiagnosticRelatedInformation {
-                location: Location {
-                    uri: url.clone(),
-                    range: range.clone(),
-                },
-                message: format!("New school: {new_way}"),
-            }]);
+    /// Store the new text (and tell rust-analyzer) before scanning it.
+    async fn update(&self, url: &Url, version: Option<i32>, text: String) {
+        #[cfg(feature = "typed")]
+        if let (Some(typed), Ok(path)) = (self.typed(), url.to_file_path()) {
+            typed.change(path, text.clone());
         }
+        let mut docs = self.documents.write().await;
+        let findings = docs.remove(url).map(|d| d.findings).unwrap_or_default();
+        docs.insert(url.clone(), Doc { text, version, findings });
+    }
+}
 
-        Diagnostic {
-            range,
-            severity: Some(severity),
-            code: Some(NumberOrString::String(f.rule_id.clone())),
-            code_description: None,
-            source: Some("cargo-modernize".into()),
-            message: f.message.clone(),
-            related_information: related,
-            tags: None,
-            data: serde_json::to_value(f).ok(),
-        }
+fn diagnostic(f: &Finding) -> Diagnostic {
+    let severity = match f.level {
+        cargo_modernize::Level::Deny => DiagnosticSeverity::ERROR,
+        cargo_modernize::Level::Warn => DiagnosticSeverity::WARNING,
+        cargo_modernize::Level::Suggest => DiagnosticSeverity::HINT,
+        cargo_modernize::Level::Off => DiagnosticSeverity::INFORMATION,
+    };
+    Diagnostic {
+        range: f.range,
+        severity: Some(severity),
+        code: Some(NumberOrString::String(f.rule_id.clone())),
+        code_description: None,
+        source: Some("cargo-modernize".into()),
+        message: f.message.clone(),
+        related_information: None,
+        tags: None,
+        data: serde_json::to_value(f).ok(),
     }
 }
 
 #[tower_lsp::async_trait]
 impl LanguageServer for ModernizeServer {
-    async fn initialize(
-        &self,
-        _: InitializeParams,
-    ) -> tower_lsp::jsonrpc::Result<InitializeResult> {
+    async fn initialize(&self, params: InitializeParams) -> tower_lsp::jsonrpc::Result<InitializeResult> {
+        #[allow(deprecated)] // `root_uri` is still what most clients send
+        let root = params
+            .workspace_folders
+            .as_ref()
+            .and_then(|f| f.first())
+            .map(|f| f.uri.clone())
+            .or(params.root_uri)
+            .and_then(|u| u.to_file_path().ok());
+        if let Some(root) = root {
+            let _ = self.inner.root.set(root);
+        }
         Ok(InitializeResult {
             capabilities: ServerCapabilities {
                 text_document_sync: Some(TextDocumentSyncCapability::Kind(
                     TextDocumentSyncKind::FULL,
-                )),
-                diagnostic_provider: Some(DiagnosticServerCapabilities::Options(
-                    DiagnosticOptions {
-                        identifier: Some("cargo-modernize".into()),
-                        inter_file_dependencies: false,
-                        workspace_diagnostics: false,
-                        ..Default::default()
-                    },
                 )),
                 code_action_provider: Some(CodeActionProviderCapability::Options(
                     CodeActionOptions {
@@ -109,7 +248,7 @@ impl LanguageServer for ModernizeServer {
     }
 
     async fn initialized(&self, _: InitializedParams) {
-        // nothing
+        tokio::spawn(self.inner.clone().load());
     }
 
     async fn shutdown(&self) -> tower_lsp::jsonrpc::Result<()> {
@@ -117,84 +256,59 @@ impl LanguageServer for ModernizeServer {
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
-        let DidOpenTextDocumentParams { text_document } = params;
-        self.documents
-            .write()
-            .await
-            .insert(text_document.uri.clone(), text_document.text);
-        self.publish_diagnostics(&text_document.uri).await;
+        let doc = params.text_document;
+        self.inner.update(&doc.uri, Some(doc.version), doc.text).await;
+        self.inner.publish(&doc.uri).await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
-        let DidChangeTextDocumentParams {
-            text_document,
-            content_changes,
-        } = params;
-
-        let mut docs = self.documents.write().await;
-        let source = docs.get_mut(&text_document.uri);
-        if let Some(doc) = source {
-            for change in content_changes {
-                let text = change.text;
-                if let Some(range) = change.range {
-                    // FULL sync kind means we replace the whole document; apply
-                    // incremental changes if the client sends them.
-                    *doc = apply_edit(doc, &range, &text);
-                } else {
-                    *doc = text;
-                }
+        let DidChangeTextDocumentParams { text_document, content_changes } = params;
+        let Some(mut text) = self.inner.documents.read().await.get(&text_document.uri).map(|d| d.text.clone()) else {
+            return;
+        };
+        for change in content_changes {
+            match change.range {
+                // FULL sync means whole documents; apply ranges if a client sends them anyway.
+                Some(range) => text = apply_edit(&text, &range, &change.text),
+                None => text = change.text,
             }
         }
-        drop(docs);
-        self.publish_diagnostics(&text_document.uri).await;
+        self.inner.update(&text_document.uri, Some(text_document.version), text).await;
+        self.inner.publish(&text_document.uri).await;
     }
 
     async fn did_save(&self, params: DidSaveTextDocumentParams) {
-        let uri = params.text_document.uri;
-        self.publish_diagnostics(&uri).await;
+        self.inner.publish(&params.text_document.uri).await;
     }
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         let uri = params.text_document.uri;
-        self.documents.write().await.remove(&uri);
-        self.client.publish_diagnostics(uri, Vec::new(), None).await;
+        self.inner.documents.write().await.remove(&uri);
+        #[cfg(feature = "typed")]
+        if let (Some(typed), Ok(path)) = (self.inner.typed(), uri.to_file_path()) {
+            typed.close(path);
+        }
+        self.inner.client.publish_diagnostics(uri, Vec::new(), None).await;
     }
 
     async fn hover(&self, params: HoverParams) -> tower_lsp::jsonrpc::Result<Option<Hover>> {
-        let HoverParams {
-            text_document_position_params,
-            ..
-        } = params;
-        let url = text_document_position_params.text_document.uri;
-        let position = text_document_position_params.position;
-
-        let docs = self.documents.read().await;
-        let Some(source) = docs.get(&url) else {
+        let HoverParams { text_document_position_params: at, .. } = params;
+        let docs = self.inner.documents.read().await;
+        let Some(doc) = docs.get(&at.text_document.uri) else {
             return Ok(None);
         };
-
-        let byte_offset =
-            line_col_to_byte_offset(source, position.line as usize, position.character as usize);
-        let findings = self.engine.scan(url.path(), source);
-
-        for f in findings {
-            if byte_offset >= f.span.0 && byte_offset <= f.span.1 {
-                let markup = MarkupContent {
-                    kind: MarkupKind::Markdown,
-                    value: if let Some(new_way) = &f.suggestion {
-                        format!("**{}**\n\nOld: {}\n\nNew: {new_way}", f.message, f.message)
-                    } else {
-                        format!("**{}**\n\n{}", f.rule_id, f.message)
-                    },
-                };
-                return Ok(Some(Hover {
-                    contents: HoverContents::Markup(markup),
-                    range: Some(byte_pos_to_lsp_range(source, f.span.0, f.span.1)),
-                }));
-            }
-        }
-
-        Ok(None)
+        let p = at.position;
+        let inside = |r: &Range| (r.start.line, r.start.character) <= (p.line, p.character) && (p.line, p.character) <= (r.end.line, r.end.character);
+        Ok(doc.findings.iter().find(|f| inside(&f.range)).map(|f| Hover {
+            contents: HoverContents::Markup(MarkupContent {
+                kind: MarkupKind::Markdown,
+                value: match &f.suggestion {
+                    Some(new_way) => format!("**{}**\n\n{}\n\nNew: `{new_way}`", f.rule_id, f.message),
+                    None => format!("**{}**\n\n{}", f.rule_id, f.message),
+                },
+            }),
+            range: Some(f.range),
+        }))
     }
 
     async fn code_action(
@@ -271,22 +385,6 @@ fn apply_edit(doc: &str, range: &Range, text: &str) -> String {
     out
 }
 
-/// Convert a byte-offset span to an LSP `Range`.
-fn byte_pos_to_lsp_range(source: &str, start: usize, end: usize) -> Range {
-    let (start_line, start_col) = byte_to_line_col(source, start);
-    let (end_line, end_col) = byte_to_line_col(source, end);
-    Range {
-        start: Position {
-            line: start_line as u32,
-            character: start_col as u32,
-        },
-        end: Position {
-            line: end_line as u32,
-            character: end_col as u32,
-        },
-    }
-}
-
 /// Convert a line/column to a byte offset (UTF-8 aware).
 fn line_col_to_byte_offset(source: &str, line: usize, col: usize) -> usize {
     source
@@ -297,11 +395,3 @@ fn line_col_to_byte_offset(source: &str, line: usize, col: usize) -> usize {
         .saturating_add(col.min(source[..].len()))
 }
 
-/// Convert a byte offset to (line, column).
-fn byte_to_line_col(source: &str, byte: usize) -> (usize, usize) {
-    let byte = byte.min(source.len());
-    let (before, _) = source.split_at(byte);
-    let line = before.lines().count().saturating_sub(1);
-    let col = before.lines().last().map(|l| l.len()).unwrap_or(0);
-    (line, col)
-}

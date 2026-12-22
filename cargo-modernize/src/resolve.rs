@@ -87,39 +87,51 @@ pub fn apply(reports: &mut [PackageReport], answers: Vec<Resolution>) -> Refined
     let mut stats = Refined::default();
     let mut answers = answers.into_iter();
     for report in reports {
-        report.findings.retain_mut(|f| {
-            if !needs_resolver(f) {
-                return true;
-            }
-            let found = match answers.next().unwrap_or(Resolution::Unknown) {
-                Resolution::Unknown => {
-                    if f.unconfirmed {
-                        stats.dropped += 1;
-                        return false;
-                    }
-                    stats.unresolved += 1;
-                    return true;
-                }
-                Resolution::NotAFunction => None,
-                Resolution::Function(owners) => {
-                    f.rule.owner.iter().find(|o| owners.iter().any(|owner| matches(o, owner)))
-                }
-            };
-            match found {
-                Some(o) => {
-                    stats.confirmed += 1;
-                    f.unconfirmed = false;
-                    f.detail.get_or_insert_with(|| format!("resolved to `{o}`"));
-                    true
-                }
-                None => {
-                    stats.dropped += 1;
-                    false
-                }
-            }
-        });
+        settle(&mut report.findings, &mut answers, &mut stats);
     }
     stats
+}
+
+/// [`apply`] for one list of findings, e.g. one file's in an editor; `answers` are for
+/// the findings that [`needs_resolver`], in order.
+pub fn apply_to(findings: &mut Vec<Finding>, answers: Vec<Resolution>) -> Refined {
+    let mut stats = Refined::default();
+    settle(findings, &mut answers.into_iter(), &mut stats);
+    stats
+}
+
+fn settle(findings: &mut Vec<Finding>, answers: &mut impl Iterator<Item = Resolution>, stats: &mut Refined) {
+    findings.retain_mut(|f| {
+        if !needs_resolver(f) {
+            return true;
+        }
+        let found = match answers.next().unwrap_or(Resolution::Unknown) {
+            Resolution::Unknown => {
+                if f.unconfirmed {
+                    stats.dropped += 1;
+                    return false;
+                }
+                stats.unresolved += 1;
+                return true;
+            }
+            Resolution::NotAFunction => None,
+            Resolution::Function(owners) => {
+                f.rule.owner.iter().find(|o| owners.iter().any(|owner| matches(o, owner)))
+            }
+        };
+        match found {
+            Some(o) => {
+                stats.confirmed += 1;
+                f.unconfirmed = false;
+                f.detail.get_or_insert_with(|| format!("resolved to `{o}`"));
+                true
+            }
+            None => {
+                stats.dropped += 1;
+                false
+            }
+        }
+    });
 }
 
 /// Does `crate::Name` from a rule match a resolved owner?

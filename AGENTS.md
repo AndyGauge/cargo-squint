@@ -35,6 +35,12 @@ modernize/                              # workspace root
     src/main.rs                         # cargo-modernize-ra [DIR]: typed scan, refine, print verdicts + timings
     tests/decoys.rs                     # checks every `// expect:` line in tests/fixtures/decoys
 
+  cargo-modernize-lsp/                  # language server (tower-lsp); `--features typed` adds rust-analyzer
+    src/diagnostics.rs                  # scans buffers with the real package (crate rules, versions), UTF-16 ranges
+    src/server.rs                       # publish per edit; with typed, waits ≤250ms for verdicts, else follows up
+    src/typed.rs                        # rust-analyzer thread: applies edit bursts, answers newest request per doc
+    tests/typed.rs                      # stdio test: expect lines + keystroke latency; `bench` (ignored) for real crates
+
   modernize-ecosystem/                  # generates rules/ecosystem.toml (latest versions, RustSec status, successors)
     Cargo.toml
     src/

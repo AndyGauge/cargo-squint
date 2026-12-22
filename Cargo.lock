@@ -419,6 +419,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cargo-modernize",
+ "cargo-modernize-ra",
+ "semver",
  "serde",
  "serde_json",
  "tokio",
