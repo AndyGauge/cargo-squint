@@ -9,7 +9,7 @@ topics = ["arguments-attributes"]
 Your API speaks camelCase JSON. Catch the serde attributes that say otherwise.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/camel"
 kind = "attribute"

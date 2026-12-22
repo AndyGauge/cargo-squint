@@ -1,0 +1,10 @@
+//! `cargo-squint-lsp`
+//!
+//! Tower-based Language Server that runs `cargo-squint` over Rust source
+//! and reports old-school vs new-school idioms as LSP diagnostics.
+
+pub mod diagnostics;
+pub mod server;
+pub mod typed;
+
+pub use server::SquintServer;

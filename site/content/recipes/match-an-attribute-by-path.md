@@ -9,7 +9,7 @@ topics = ["arguments-attributes"]
 `main` alone could be anything; `tokio::main` is the one you mean. Servers here should run on the multi-threaded runtime.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/multi-thread"
 kind = "attribute"

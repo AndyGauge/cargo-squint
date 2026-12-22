@@ -1,5 +1,5 @@
 [package]
-name = "zed-modernize"
+name = "zed-squint"
 version = "0.0.1"
 edition = "2021"
 publish = false

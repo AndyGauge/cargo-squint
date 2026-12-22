@@ -6,10 +6,10 @@ weight = 31
 [taxonomies]
 topics = ["ci", "levels"]
 +++
-Suggestions are for people reading the report, not for blocking merges. Set the levels in `.modernize`, and let CI look only at `warn` and up.
+Suggestions are for people reading the report, not for blocking merges. Set the levels in `.squint`, and let CI look only at `warn` and up.
 
 ```toml
-# .modernize
+# .squint
 [rules]
 "rusty/trim_right" = "suggest"
 ```
@@ -29,7 +29,7 @@ src/lib.rs:3 warn rusty/trim_left  trim_left → trim_start
 src/lib.rs:3 suggest rusty/trim_right  trim_right → trim_end
 ```
 
-In CI, `cargo modernize --fail-on warn --min-level warn` sees only the first, and exits 2 because of it:
+In CI, `cargo squint --fail-on warn --min-level warn` sees only the first, and exits 2 because of it:
 
 ```text
 # findings with --min-level warn

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Regenerates cargo-modernize/rules/features.toml from rust-lang/rust's beta branch:
+# Regenerates cargo-squint/rules/features.toml from rust-lang/rust's beta branch:
 # accepted language features (compiler/rustc_feature/src/accepted.rs) and
 # `#[stable(feature = "...", since = "...")]` library features.
 set -euo pipefail
-out="$(cd "$(dirname "$0")/.." && pwd)/cargo-modernize/rules/features.toml"
+out="$(cd "$(dirname "$0")/.." && pwd)/cargo-squint/rules/features.toml"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 cd "$work"

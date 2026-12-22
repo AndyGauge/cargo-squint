@@ -9,7 +9,7 @@ topics = ["levels"]
 Rules are grouped into plans, like `rand → 0.10` or `Deprecated std APIs`. A plan name works as a key, so you can postpone a whole migration in one line.
 
 ```toml
-# .modernize
+# .squint
 [rules]
 "Deprecated std APIs" = "off"
 ```
@@ -26,4 +26,4 @@ pub fn tidy(s: &str) -> &str {
 (none)
 ```
 
-Plan names appear in `cargo modernize --format plans` and `cargo modernize --list-rules`. Turn the plan back on (or delete the line) when you're ready to migrate.
+Plan names appear in `cargo squint --format plans` and `cargo squint --list-rules`. Turn the plan back on (or delete the line) when you're ready to migrate.

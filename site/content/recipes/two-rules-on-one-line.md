@@ -9,7 +9,7 @@ topics = ["troubleshooting", "built-ins"]
 You wrote your own rule for `trim_left` and now see it twice:
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/trim"
 kind = "method"

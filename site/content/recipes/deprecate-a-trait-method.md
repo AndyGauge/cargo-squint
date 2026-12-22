@@ -9,7 +9,7 @@ topics = ["deprecations"]
 `Backend::fetch` blocks the thread; `fetch_async` doesn't. Tell every caller, and let `--dangerous` rename the calls.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/fetch"
 kind = "symbol"

@@ -7,7 +7,7 @@ weight = 35
 topics = ["troubleshooting", "deprecations"]
 +++
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/fetch"
 kind = "symbol"
@@ -61,6 +61,6 @@ src/lib.rs:5 warn shop/fetch
 If `--typed` doesn't find it either, check:
 
 - **The path**: it starts with the crate (`crate::` for this one) and ends with the item's own name, not an alias it was imported as.
-- **The folder**: the rule applies only below its `.modernize`, and not past a `root = true` folder.
+- **The folder**: the rule applies only below its `.squint`, and not past a `root = true` folder.
 - **The level**: a `"*" = "off"` or a glob in some `[rules]` table may have turned it off; [which entry wins](@/recipes/which-entry-wins.md).
 - **`--min-level`**: a `suggest` rule is hidden by `--min-level warn`.

@@ -1,12 +1,12 @@
 +++
 title = "Share rules across repositories"
-description = "Keep team rules in one file and pass it with `--rules`; `.modernize` files still refine them per folder."
+description = "Keep team rules in one file and pass it with `--rules`; `.squint` files still refine them per folder."
 date = 2026-12-22
 weight = 30
 [taxonomies]
 topics = ["built-ins", "ci"]
 +++
-A rule pack is a TOML file of `[[rule]]` tables, the same schema as a `.modernize` (without `[rules]` levels). Check it into a shared repository and pass it to every run.
+A rule pack is a TOML file of `[[rule]]` tables, the same schema as a `.squint` (without `[rules]` levels). Check it into a shared repository and pass it to every run.
 
 ```toml
 # team-rules.toml
@@ -31,4 +31,4 @@ pub fn fail() {
 src/lib.rs:3 deny team/no-exit
 ```
 
-Rules from `--rules` apply to the whole workspace and replace built-in rules with the same id. A `.modernize` can still set their levels per folder or redefine them below it, as with any other rule.
+Rules from `--rules` apply to the whole workspace and replace built-in rules with the same id. A `.squint` can still set their levels per folder or redefine them below it, as with any other rule.

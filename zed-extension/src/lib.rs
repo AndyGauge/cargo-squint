@@ -1,8 +1,8 @@
 use zed_extension_api::{self as zed, LanguageServerId, Result};
 
-struct ModernizeExtension;
+struct SquintExtension;
 
-impl zed::Extension for ModernizeExtension {
+impl zed::Extension for SquintExtension {
     fn new() -> Self {
         Self
     }
@@ -13,8 +13,8 @@ impl zed::Extension for ModernizeExtension {
         worktree: &zed::Worktree,
     ) -> Result<zed::Command> {
         let command = worktree
-            .which("cargo-modernize-lsp")
-            .ok_or("cargo-modernize-lsp not on PATH; run `cargo install --path cargo-modernize-lsp`")?;
+            .which("cargo-squint-lsp")
+            .ok_or("cargo-squint-lsp not on PATH; run `cargo install --path cargo-squint-lsp`")?;
         Ok(zed::Command {
             command,
             args: vec![],
@@ -23,4 +23,4 @@ impl zed::Extension for ModernizeExtension {
     }
 }
 
-zed::register_extension!(ModernizeExtension);
+zed::register_extension!(SquintExtension);

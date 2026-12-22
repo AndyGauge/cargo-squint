@@ -9,13 +9,13 @@ topics = ["levels", "cascading"]
 Generated code is rewritten by its generator, not by people. Make its folder a fresh start and turn everything off.
 
 ```toml
-# .modernize
+# .squint
 [rules]
 "rusty/trim_left" = "deny"
 ```
 
 ```toml
-# src/generated/.modernize
+# src/generated/.squint
 root = true
 [rules]
 "*" = "off"

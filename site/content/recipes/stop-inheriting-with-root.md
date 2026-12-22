@@ -1,6 +1,6 @@
 +++
 title = "Stop inheriting with root = true"
-description = "A folder with `root = true` ignores every `.modernize` above it and starts from the defaults."
+description = "A folder with `root = true` ignores every `.squint` above it and starts from the defaults."
 date = 2026-12-22
 weight = 9
 [taxonomies]
@@ -9,13 +9,13 @@ topics = ["cascading"]
 A vendored crate in your tree shouldn't follow your house rules. `root = true` cuts the cascade: that folder and everything below it starts from each rule's default level.
 
 ```toml
-# .modernize
+# .squint
 [rules]
 "rusty/trim_left" = "deny"
 ```
 
 ```toml
-# src/vendor/.modernize
+# src/vendor/.squint
 root = true
 ```
 

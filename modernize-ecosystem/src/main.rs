@@ -1,6 +1,6 @@
-//! Generates `cargo-modernize/rules/ecosystem.toml`: the latest version of popular and
+//! Generates `cargo-squint/rules/ecosystem.toml`: the latest version of popular and
 //! at-risk crates, their maintenance status with evidence, and the successors worth
-//! considering. Run it periodically (e.g. weekly in CI); cargo-modernize reads the
+//! considering. Run it periodically (e.g. weekly in CI); cargo-squint reads the
 //! result offline.
 //!
 //! Signals, strongest first:
@@ -32,7 +32,7 @@ use std::time::Duration;
 #[command(version, about)]
 struct Args {
     /// Output file
-    #[arg(long, default_value = "cargo-modernize/rules/ecosystem.toml")]
+    #[arg(long, default_value = "cargo-squint/rules/ecosystem.toml")]
     out: PathBuf,
     /// Include the N most-downloaded crates (for latest-version data)
     #[arg(long, default_value_t = 300)]

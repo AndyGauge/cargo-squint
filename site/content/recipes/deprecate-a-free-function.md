@@ -7,7 +7,7 @@ weight = 15
 topics = ["deprecations"]
 +++
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/old-parse"
 kind = "symbol"

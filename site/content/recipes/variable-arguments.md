@@ -7,7 +7,7 @@ weight = 37
 topics = ["troubleshooting", "arguments-attributes"]
 +++
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/seqcst"
 kind = "symbol"

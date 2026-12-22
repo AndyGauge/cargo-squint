@@ -1,6 +1,6 @@
 +++
 title = "Read a cascade top to bottom"
-description = "Every `.modernize` from the workspace root down to a file's folder applies; the deepest one wins."
+description = "Every `.squint` from the workspace root down to a file's folder applies; the deepest one wins."
 date = 2026-12-22
 weight = 8
 [taxonomies]
@@ -9,19 +9,19 @@ topics = ["cascading"]
 Three folders, three opinions about the same rule:
 
 ```toml
-# .modernize
+# .squint
 [rules]
 "rusty/trim_left" = "deny"
 ```
 
 ```toml
-# src/api/.modernize
+# src/api/.squint
 [rules]
 "rusty/trim_left" = "warn"
 ```
 
 ```toml
-# src/api/v1/.modernize
+# src/api/v1/.squint
 [rules]
 "rusty/trim_left" = "off"
 ```
@@ -57,4 +57,4 @@ src/lib.rs:5 deny rusty/trim_left  trim_left → trim_start
 src/api/mod.rs:5 warn rusty/trim_left  trim_left → trim_start
 ```
 
-For each file, start at the workspace root and walk down to the file's folder, letting each `.modernize` override what came before. A key that a deeper file doesn't mention keeps the value from above.
+For each file, start at the workspace root and walk down to the file's folder, letting each `.squint` override what came before. A key that a deeper file doesn't mention keeps the value from above.

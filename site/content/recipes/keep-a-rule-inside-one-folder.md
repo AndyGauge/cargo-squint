@@ -1,6 +1,6 @@
 +++
 title = "Keep a rule inside one folder"
-description = "A rule defined in a folder's `.modernize` applies only there and below."
+description = "A rule defined in a folder's `.squint` applies only there and below."
 date = 2026-12-22
 weight = 13
 [taxonomies]
@@ -9,7 +9,7 @@ topics = ["cascading", "deprecations"]
 Only the payments code must stop calling `std::process::exit`: a crash there loses money. Define the rule in that folder and nowhere else.
 
 ```toml
-# src/payments/.modernize
+# src/payments/.squint
 [[rule]]
 id = "payments/no-exit"
 kind = "symbol"

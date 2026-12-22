@@ -7,7 +7,7 @@ weight = 17
 topics = ["deprecations"]
 +++
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/old-max"
 kind = "symbol"

@@ -7,13 +7,13 @@ weight = 28
 topics = ["built-ins", "levels"]
 +++
 ```toml
-# .modernize
+# .squint
 [rules]
 "rusty/trim_left" = "off"
 ```
 
 ```toml
-# src/strict/.modernize
+# src/strict/.squint
 [rules]
 "rusty/trim_left" = "warn"
 ```

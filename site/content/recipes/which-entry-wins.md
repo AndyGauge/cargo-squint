@@ -6,10 +6,10 @@ weight = 7
 [taxonomies]
 topics = ["levels", "troubleshooting"]
 +++
-When several keys in one `.modernize` match a rule, the most specific one decides, wherever it is in the file.
+When several keys in one `.squint` match a rule, the most specific one decides, wherever it is in the file.
 
 ```toml
-# .modernize
+# .squint
 [rules]
 "*" = "off"
 "Deprecated std APIs" = "suggest"
@@ -29,4 +29,4 @@ src/lib.rs:3 deny rusty/trim_left  trim_left → trim_start
 src/lib.rs:3 suggest rusty/trim_right  trim_right → trim_end
 ```
 
-`rusty/trim_left` is named exactly, so it's `deny`. `rusty/trim_right` isn't named, but its plan is, so it's `suggest`. Everything else falls through to `"*"`. Between files, the deeper `.modernize` wins; see [reading a cascade](@/recipes/read-a-cascade.md).
+`rusty/trim_left` is named exactly, so it's `deny`. `rusty/trim_right` isn't named, but its plan is, so it's `suggest`. Everything else falls through to `"*"`. Between files, the deeper `.squint` wins; see [reading a cascade](@/recipes/read-a-cascade.md).

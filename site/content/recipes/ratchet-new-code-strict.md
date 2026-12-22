@@ -6,16 +6,16 @@ weight = 34
 [taxonomies]
 topics = ["ci", "cascading"]
 +++
-New code must be clean; legacy code is reported but never blocks. As folders get cleaned up, delete their `.modernize` and they join the strict default.
+New code must be clean; legacy code is reported but never blocks. As folders get cleaned up, delete their `.squint` and they join the strict default.
 
 ```toml
-# .modernize
+# .squint
 [rules]
 "Deprecated std APIs" = "deny"
 ```
 
 ```toml
-# src/legacy/.modernize
+# src/legacy/.squint
 [rules]
 "Deprecated std APIs" = "suggest"
 ```

@@ -1,6 +1,6 @@
 +++
 title = "Reword a built-in rule for your team"
-description = "Define a rule with a built-in's id: yours replaces it everywhere below that `.modernize`."
+description = "Define a rule with a built-in's id: yours replaces it everywhere below that `.squint`."
 date = 2026-12-22
 weight = 27
 [taxonomies]
@@ -9,7 +9,7 @@ topics = ["built-ins", "cascading"]
 The built-in message is generic; your style guide has a name for it. Redefine the rule under the same id: message, level, fix, all yours.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "rusty/trim_left"
 kind = "method"
@@ -33,4 +33,4 @@ pub fn pad(s: &str) -> &str {
 src/lib.rs:3 warn rusty/trim_left  trim_left → trim_start
 ```
 
-Only one definition of an id applies to a file: the deepest one. Built-in rules count as defined above the workspace root, so any `.modernize` replaces them. The replacement is complete: copy over any fields you want to keep (`renames`, `fix`), since nothing is inherited from the built-in.
+Only one definition of an id applies to a file: the deepest one. Built-in rules count as defined above the workspace root, so any `.squint` replaces them. The replacement is complete: copy over any fields you want to keep (`renames`, `fix`), since nothing is inherited from the built-in.

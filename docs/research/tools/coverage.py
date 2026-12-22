@@ -1,6 +1,6 @@
 import json, re, tomllib, glob
 recs = json.load(open("data/recs.json"))
-R = "/Users/andy/tmp/modernize/cargo-modernize/rules/"
+R = "/Users/andy/tmp/modernize/cargo-squint/rules/"
 eco = tomllib.load(open(R + "ecosystem.toml", "rb"))["crates"]
 rule_crates = {}
 for f in glob.glob(R + "*.toml"):

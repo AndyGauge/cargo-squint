@@ -9,7 +9,7 @@ topics = ["deprecations"]
 Your crate has `config::load`, which adds the file name to errors. Point everyone at it instead of bare `std::fs::read_to_string`.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/read-config"
 kind = "symbol"

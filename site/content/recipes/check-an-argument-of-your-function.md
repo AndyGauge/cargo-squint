@@ -7,7 +7,7 @@ weight = 23
 topics = ["arguments-attributes", "deprecations"]
 +++
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/no-insecure"
 kind = "symbol"

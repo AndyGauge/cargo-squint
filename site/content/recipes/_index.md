@@ -1,11 +1,11 @@
 +++
 title = "Recipes"
-description = "Short, tested answers to “how do I … with a .modernize file?”"
+description = "Short, tested answers to “how do I … with a .squint file?”"
 sort_by = "weight"
 template = "section.html"
 page_template = "page.html"
 +++
-Each recipe is a small crate. A code block whose first line names a file (`# src/legacy/.modernize`, `// src/lib.rs`) is that file; the crate is package `shop`, edition 2024, unless a recipe shows its `Cargo.toml`. A `# findings` block is what `cargo modernize` reports for it, one per line:
+Each recipe is a small crate. A code block whose first line names a file (`# src/legacy/.squint`, `// src/lib.rs`) is that file; the crate is package `shop`, edition 2024, unless a recipe shows its `Cargo.toml`. A `# findings` block is what `cargo squint` reports for it, one per line:
 
 ```text
 # findings

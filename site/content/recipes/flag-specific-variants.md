@@ -9,7 +9,7 @@ topics = ["arguments-attributes"]
 `Release` and `SeqCst` are both acceptable here; only `Relaxed` is a bug. List what to flag in `values`, and leave out `prefer` when there's no single right answer (there's no fix then).
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/no-relaxed-store"
 kind = "symbol"

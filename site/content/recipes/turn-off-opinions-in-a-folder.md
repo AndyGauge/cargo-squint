@@ -6,10 +6,10 @@ weight = 1
 [taxonomies]
 topics = ["levels"]
 +++
-Old code you don't plan to touch shouldn't drown in style suggestions. Put a `.modernize` in its folder and switch the rule family off there.
+Old code you don't plan to touch shouldn't drown in style suggestions. Put a `.squint` in its folder and switch the rule family off there.
 
 ```toml
-# src/legacy/.modernize
+# src/legacy/.squint
 [rules]
 "rusty/*" = "off"
 ```
@@ -35,4 +35,4 @@ pub fn pad(s: &str) -> &str {
 src/lib.rs:5 warn rusty/trim_left  trim_left → trim_start
 ```
 
-Keys in `[rules]` can be a rule id, a glob ending in `*`, a plan name, or `"*"` for everything. The folder's setting covers every file below it, including subfolders, until a deeper `.modernize` says otherwise.
+Keys in `[rules]` can be a rule id, a glob ending in `*`, a plan name, or `"*"` for everything. The folder's setting covers every file below it, including subfolders, until a deeper `.squint` says otherwise.

@@ -7,7 +7,7 @@ weight = 16
 topics = ["deprecations"]
 +++
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/send-blocking"
 kind = "symbol"

@@ -1,6 +1,6 @@
 +++
 title = "Read the error when a rule won't load"
-description = "Mistakes in a `.modernize` stop the run with the file, the rule id, and what's wrong."
+description = "Mistakes in a `.squint` stop the run with the file, the rule id, and what's wrong."
 date = 2026-12-22
 weight = 39
 [taxonomies]
@@ -9,7 +9,7 @@ topics = ["troubleshooting"]
 `argument = 1` counts call arguments, which only `symbol` rules have:
 
 ```toml
-# .modernize (rejected)
+# .squint (rejected)
 [[rule]]
 id = "shop/seqcst"
 kind = "method"
@@ -25,7 +25,7 @@ message = "Store with `SeqCst`."
 `argument = <index>` needs kind = "symbol"
 ```
 
-The full message names the file and the rule: ``parsing /path/to/.modernize: rule `shop/seqcst` in /path/to/.modernize: `argument = <index>` needs kind = "symbol"``. Other messages you may see:
+The full message names the file and the rule: ``parsing /path/to/.squint: rule `shop/seqcst` in /path/to/.squint: `argument = <index>` needs kind = "symbol"``. Other messages you may see:
 
 | Message | Fix |
 |---|---|

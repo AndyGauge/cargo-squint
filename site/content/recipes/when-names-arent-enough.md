@@ -9,7 +9,7 @@ topics = ["deprecations", "troubleshooting"]
 Without types, a `symbol` rule matches a method by name in files that name its owner. That has two blind spots, both in this crate: `Cache::fetch` sits in a file that names `Backend`, and a call through a type alias never names `Backend` at all.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/fetch"
 kind = "symbol"
@@ -77,4 +77,4 @@ src/lib.rs:10 warn shop/fetch
 src/aliases.rs:3 warn shop/fetch
 ```
 
-`cargo modernize --typed` asks a running `cargo-modernize-lsp` for the workspace, or starts `cargo-modernize-ra` (`cargo install --path cargo-modernize-ra`, needs Rust 1.98) and keeps it for the run. Each typed finding notes what it resolved to, e.g. ``resolved to `shop::store::Backend::fetch` ``.
+`cargo squint --typed` asks a running `cargo-squint-lsp` for the workspace, or starts `cargo-squint-ra` (`cargo install --path cargo-squint-ra`, needs Rust 1.98) and keeps it for the run. Each typed finding notes what it resolved to, e.g. ``resolved to `shop::store::Backend::fetch` ``.

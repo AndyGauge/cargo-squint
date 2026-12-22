@@ -9,7 +9,7 @@ topics = ["cascading", "levels"]
 Your own rules answer to `[rules]` just like the built-in ones. The tests may keep calling the deprecated method.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/fetch"
 kind = "symbol"
@@ -19,7 +19,7 @@ message = "`Backend::fetch` blocks; use `fetch_async`."
 ```
 
 ```toml
-# src/testing/.modernize
+# src/testing/.squint
 [rules]
 "shop/fetch" = "off"
 ```

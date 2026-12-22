@@ -29,7 +29,7 @@ SOURCES = [
     ("docs/ECOSYSTEM-STUDY.md", "ecosystem-study", 11, None),
     ("docs/2026-11-9-research-older-projects.md", "older-projects", 12, None),
 ]
-for skill in sorted((REPO / "modernize-battery-pack" / "skills").glob("*/SKILL.md")):
+for skill in sorted((REPO / "squint-battery-pack" / "skills").glob("*/SKILL.md")):
     SOURCES.append((str(skill.relative_to(REPO)), f"skill-{skill.parent.name}", 20, None))
 
 

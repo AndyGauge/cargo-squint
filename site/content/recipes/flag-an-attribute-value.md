@@ -9,7 +9,7 @@ topics = ["arguments-attributes"]
 Someone deprecated a function and meant to fill in the version later.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/deprecated-since"
 kind = "attribute"

@@ -1,6 +1,6 @@
-# Research: running `cargo modernize` on older projects (2026-11-09)
+# Research: running `cargo squint` on older projects (2026-11-09)
 
-Findings, sources, and recommendations from running `cargo modernize` on 120 open-source Rust projects, taken at the end of 2015, 2018, 2021 and 2024.
+Findings, sources, and recommendations from running `cargo squint` on 120 open-source Rust projects, taken at the end of 2015, 2018, 2021 and 2024.
 The full method, tables and caveats are in [ECOSYSTEM-STUDY.md](ECOSYSTEM-STUDY.md). The scripts and data are in [research/](research/).
 This page is the short version: what we found, where it came from, and what to do next.
 
@@ -39,7 +39,7 @@ The lists are therefore different instruments in different years.
 
 ### Tool and data versions
 
-`cargo-modernize` on the `feature/cargo-modernize-lsp` branch with the `walk` pack, the `legacy.rs` detectors and the fixes under [Done](#done), against the bundled `ecosystem.toml`.
+`cargo-squint` on the `feature/cargo-squint-lsp` branch with the `walk` pack, the `legacy.rs` detectors and the fixes under [Done](#done), against the bundled `ecosystem.toml`.
 The ecosystem verdicts below (unmaintained, archived) are that file's, not independently checked.
 
 ## Findings

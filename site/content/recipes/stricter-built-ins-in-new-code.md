@@ -7,7 +7,7 @@ weight = 29
 topics = ["built-ins", "ci"]
 +++
 ```toml
-# src/v2/.modernize
+# src/v2/.squint
 [rules]
 "Deprecated std APIs" = "deny"
 ```

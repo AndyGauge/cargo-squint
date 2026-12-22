@@ -9,7 +9,7 @@ topics = ["levels"]
 Adopting the tool gradually? Turn everything off, then enable the rules you're ready for.
 
 ```toml
-# .modernize
+# .squint
 [rules]
 "*" = "off"
 "rusty/trim_left" = "warn"

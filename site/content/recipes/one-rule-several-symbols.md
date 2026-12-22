@@ -9,7 +9,7 @@ topics = ["deprecations"]
 A whole family of methods moves to async at once: one rule, one message, one fix per name.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/blocking-store"
 kind = "symbol"

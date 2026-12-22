@@ -2,8 +2,8 @@
 /zed-extension/target
 /zed-extension/extension.wasm
 /zed-extension/grammars
-/cargo-modernize/tests/fixtures/*/target
-/cargo-modernize-ra/tests/fixtures/*/target
+/cargo-squint/tests/fixtures/*/target
+/cargo-squint-ra/tests/fixtures/*/target
 /site/public
 /site/content/docs/*.md
 !/site/content/docs/_index.md

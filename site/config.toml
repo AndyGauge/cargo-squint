@@ -1,6 +1,6 @@
 base_url = "https://andygauge.github.io/cargo-modernize"
-title = "cargo modernize"
-description = "Recipes and documentation for cargo-modernize: find Rust code the ecosystem has moved past, and configure it per folder with .modernize files."
+title = "cargo squint"
+description = "Recipes and documentation for cargo-squint: find Rust code the ecosystem has moved past, and configure it per folder with .squint files."
 default_language = "en"
 compile_sass = false
 build_search_index = false

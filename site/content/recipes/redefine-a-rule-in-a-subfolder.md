@@ -1,6 +1,6 @@
 +++
 title = "Give a subfolder its own version of a rule"
-description = "Define the same rule id in a deeper `.modernize`; it replaces the outer one below that folder."
+description = "Define the same rule id in a deeper `.squint`; it replaces the outer one below that folder."
 date = 2026-12-22
 weight = 11
 [taxonomies]
@@ -9,7 +9,7 @@ topics = ["cascading", "deprecations"]
 The crate-wide rule says "use `fetch_async`" and offers a fix. Legacy code can't move yet: it should get a softer message, at `suggest`, with no fix. Redefine the rule under the same `id` in the legacy folder.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/fetch"
 kind = "symbol"
@@ -20,7 +20,7 @@ message = "`Backend::fetch` blocks; use `fetch_async`."
 ```
 
 ```toml
-# src/legacy/.modernize
+# src/legacy/.squint
 [[rule]]
 id = "shop/fetch"
 kind = "symbol"

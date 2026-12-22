@@ -1,6 +1,6 @@
 +++
 title = "root = true also hides project rules"
-description = "Rules you define in a `.modernize` stop at a `root = true` folder, just like levels."
+description = "Rules you define in a `.squint` stop at a `root = true` folder, just like levels."
 date = 2026-12-22
 weight = 10
 [taxonomies]
@@ -9,7 +9,7 @@ topics = ["cascading", "deprecations"]
 Project rules (`[[rule]]` tables) cascade the same way levels do, so `root = true` keeps them out of a subtree too.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/fetch"
 kind = "symbol"
@@ -19,7 +19,7 @@ message = "`Backend::fetch` blocks; use `fetch_async`."
 ```
 
 ```toml
-# src/vendored/.modernize
+# src/vendored/.squint
 root = true
 ```
 

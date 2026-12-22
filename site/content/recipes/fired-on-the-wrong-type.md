@@ -9,7 +9,7 @@ topics = ["troubleshooting", "arguments-attributes"]
 `Shelf` has a `store(bool, Ordering)` too, and the file names `AtomicBool`, so by name the rule can't tell them apart.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/seqcst"
 kind = "symbol"

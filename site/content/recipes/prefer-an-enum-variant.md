@@ -9,7 +9,7 @@ topics = ["arguments-attributes"]
 `READY` is read from other threads, so every store must be `SeqCst`. `argument` picks the argument (0-based, counted as written: in `READY.store(true, order)` the order is argument 1), and `prefer` names the variant to use.
 
 ```toml
-# .modernize
+# .squint
 [[rule]]
 id = "shop/seqcst"
 kind = "symbol"

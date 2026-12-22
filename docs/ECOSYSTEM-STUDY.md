@@ -1,12 +1,12 @@
-# Ecosystem study: what the community recommended in 2015, 2018, 2021 and 2024, and how `cargo modernize` fares on that code
+# Ecosystem study: what the community recommended in 2015, 2018, 2021 and 2024, and how `cargo squint` fares on that code
 
-Run on 2026-11-09 with `cargo-modernize` at the `feature/cargo-modernize-lsp` branch plus the fixes listed in
+Run on 2026-11-09 with `cargo-squint` at the `feature/cargo-squint-lsp` branch plus the fixes listed in
 [What changed because of this study](#what-changed-because-of-this-study). Scripts and raw data are in
 [`docs/research/`](research/).
 
 ## Questions
 
-1. What did the Rust community recommend in each of four years, and how much of it does `cargo modernize` know about today?
+1. What did the Rust community recommend in each of four years, and how much of it does `cargo squint` know about today?
 2. Take open-source code from those lists as it stood at the end of each year. How often does the tool find something, and what does it find?
 3. Where does the tool fail to detect things it should?
 
@@ -28,7 +28,7 @@ seeded random shuffle took 70 candidate repos per year (280 total). Each was clo
 31 Dec of that year. Of 280, 255 had a root `Cargo.toml` at that commit (the rest: no manifest at the root, no history by then, or a dead clone). The first 30 viable
 repos per year in shuffle order were run: **120 runs**.
 
-Each run was `cargo modernize --format json --fail-on off` with all built-in rules (`walk`, `rusty`, `std`, `edition`,
+Each run was `cargo squint --format json --fail-on off` with all built-in rules (`walk`, `rusty`, `std`, `edition`,
 `rand`, `ecosystem`, …) against the repo's own manifest, so each crate used its own `edition` (almost always 2015 or 2018).
 
 **Ground truth for recall.** For 15 idioms that a regular expression can find reliably (`try!`, `lazy_static!`, `mem::uninitialized`,
@@ -202,5 +202,5 @@ python3 tools/run.py 30      # data/results.json (not committed: 4 MB)
 python3 tools/analyze.py && python3 tools/misses.py && python3 tools/coverage_loc.py
 ```
 
-`tools/run.py` points at `target/debug/cargo-modernize` by absolute path; change `BIN` for your checkout.
+`tools/run.py` points at `target/debug/cargo-squint` by absolute path; change `BIN` for your checkout.
 The exact repos and commits are in `data/fetch.json`.
