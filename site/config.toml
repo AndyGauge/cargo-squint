@@ -1,4 +1,4 @@
-base_url = "https://andygauge.github.io/cargo-modernize"
+base_url = "https://andygauge.github.io/cargo-squint"
 title = "cargo squint"
 description = "Recipes and documentation for cargo-squint: find Rust code the ecosystem has moved past, and configure it per folder with .squint files."
 default_language = "en"
@@ -26,5 +26,5 @@ light_theme = "github-light"
 dark_theme = "github-dark"
 
 [extra]
-repo = "https://github.com/AndyGauge/cargo-modernize"
+repo = "https://github.com/AndyGauge/cargo-squint"
 branch = "main"

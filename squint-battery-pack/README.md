@@ -10,13 +10,13 @@ Bring an existing crate up to date with the Rust ecosystem. A [battery pack](htt
 ## Quick start
 
 ```sh
-cargo install --locked --git https://github.com/AndyGauge/cargo-modernize cargo-squint
+cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint
 cargo squint            # report
 cargo squint --fix      # apply renames + version bumps, then re-check
 cargo bp add squint     # add the modern replacements this pack curates
 ```
 
-The `cargo-squint` on crates.io is a different project, so install the tool from git. Recipes for configuring it per folder: <https://andygauge.github.io/cargo-modernize/>.
+The `cargo-squint` on crates.io is a different project, so install the tool from git. Recipes for configuring it per folder: <https://andygauge.github.io/cargo-squint/>.
 
 ## What the pack adds
 

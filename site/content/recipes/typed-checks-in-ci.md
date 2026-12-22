@@ -21,8 +21,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - run: |
-          cargo install --locked --git https://github.com/AndyGauge/cargo-modernize cargo-squint
-          cargo install --locked --git https://github.com/AndyGauge/cargo-modernize cargo-squint-ra
+          cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint
+          cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-ra
       - run: cargo squint --typed --fail-on warn --min-level warn
 ```
 

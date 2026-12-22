@@ -5,7 +5,7 @@ description: Bring an existing Rust crate up to date (dependency upgrade plans, 
 
 # Modernize a crate
 
-> **Prerequisites:** `cargo install --locked --git https://github.com/AndyGauge/cargo-modernize cargo-squint` (the `cargo-squint` on crates.io is a different project). Optionally `cargo bp add squint` for the modern replacement crates.
+> **Prerequisites:** `cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint` (the `cargo-squint` on crates.io is a different project). Optionally `cargo bp add squint` for the modern replacement crates.
 
 ## 1. Survey
 

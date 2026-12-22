@@ -6,8 +6,8 @@ edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 readme = "README.md"
-repository = "https://github.com/AndyGauge/cargo-modernize"
-homepage = "https://andygauge.github.io/cargo-modernize/"
+repository = "https://github.com/AndyGauge/cargo-squint"
+homepage = "https://andygauge.github.io/cargo-squint/"
 keywords = ["battery-pack", "squint", "modernize", "upgrade", "migration"]
 
 # The modern replacements cargo-squint points you at. `cargo bp add squint`

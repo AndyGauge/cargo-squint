@@ -29,7 +29,7 @@ Ecosystem-wide modernization for Rust crates. Clippy tells you about your code; 
 `cargo squint` reports like rustc and rewrites like rustfmt:
 
 ```sh
-cargo install --locked --git https://github.com/AndyGauge/cargo-modernize cargo-squint
+cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint
 # or, from a checkout: cargo install --path cargo-squint
 cargo squint                       # rustc-style diagnostics with suggested rewrites
 cargo squint --diff                # preview the safe rewrites as a diff (exit 1 if any)

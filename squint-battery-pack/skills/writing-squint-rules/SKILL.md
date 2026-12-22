@@ -5,7 +5,7 @@ description: Add an ecosystem migration (crate upgrade, std replacement, depreca
 
 # Writing cargo-squint rules
 
-Rules are data. Put project rules in a `.squint` file (they apply to that folder and below), pass `--rules FILE`, or send a PR to `cargo-squint/rules/*.toml`. A rule whose `id` matches a built-in replaces it, and a deeper `.squint` defining the same `id` replaces the outer one below it; `root = true` hides rules from above. Tested examples of all of this: the recipes in `site/content/recipes/` (published at https://andygauge.github.io/cargo-modernize/recipes/).
+Rules are data. Put project rules in a `.squint` file (they apply to that folder and below), pass `--rules FILE`, or send a PR to `cargo-squint/rules/*.toml`. A rule whose `id` matches a built-in replaces it, and a deeper `.squint` defining the same `id` replaces the outer one below it; `root = true` hides rules from above. Tested examples of all of this: the recipes in `site/content/recipes/` (published at https://andygauge.github.io/cargo-squint/recipes/).
 
 ## Shape
 
