@@ -44,7 +44,7 @@ fn main() -> Result<()> {
         return serve_stdio(&dir, &options);
     }
     if daemon {
-        return serve_daemon(dir_given.then_some(dir.as_path()), &options);
+        return cargo_squint_ra::daemon::run(dir_given.then_some(dir.as_path()), &options, cargo_squint_ra::daemon::idle_timeout());
     }
 
     let t = Instant::now();
@@ -157,91 +157,5 @@ fn serve_stdio(dir: &std::path::Path, options: &Options) -> Result<()> {
         out.write_all(reply.as_bytes())?;
         out.flush()?;
     }
-    Ok(())
-}
-
-/// The user's daemon: one rust-analyzer database for every workspace it's asked about,
-/// sharing crates they have in common, answering on the daemon socket until killed, for
-/// the files as they are on disk. `dir` (optional) is loaded up front. A workspace is
-/// loaded the first time it's asked about; an empty query (a probe) for one that isn't
-/// loaded is declined and starts the load, so callers that can't wait don't. A
-/// workspace whose Cargo.lock changes is reloaded. Exits quietly if a daemon is running.
-fn serve_daemon(dir: Option<&std::path::Path>, options: &Options) -> Result<()> {
-    use cargo_squint::remote::{Request, Response};
-    use std::collections::HashMap;
-    use std::path::PathBuf;
-    use std::sync::mpsc;
-
-    // The database isn't `Sync`: this thread owns it, socket threads hand requests over.
-    let (tx, rx) = mpsc::channel::<(Request, mpsc::Sender<Response>)>();
-    let server = match shared::serve_daemon(move |req| {
-        let (reply, answer) = mpsc::channel();
-        if tx.send((req, reply)).is_err() {
-            return Response::Declined("daemon stopped".into());
-        }
-        answer.recv().unwrap_or_else(|_| Response::Declined("daemon stopped".into()))
-    }) {
-        Ok(server) => server,
-        Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-            eprintln!("cargo squint daemon: already running");
-            return Ok(());
-        }
-        Err(e) => return Err(e.into()),
-    };
-    let mut ra = RaResolver::empty(options);
-    let mut locks: HashMap<PathBuf, Option<std::time::SystemTime>> = HashMap::new();
-    let lock_mtime = |root: &std::path::Path| std::fs::metadata(root.join("Cargo.lock")).and_then(|m| m.modified()).ok();
-    let add = |ra: &mut RaResolver, locks: &mut HashMap<PathBuf, Option<std::time::SystemTime>>, root: &std::path::Path| -> Result<()> {
-        let t = Instant::now();
-        let before = ra.crate_counts("").0;
-        ra.add_workspace(root)?;
-        ra.prepare_workspace();
-        locks.insert(root.to_path_buf(), lock_mtime(root));
-        let after = ra.crate_counts("").0;
-        eprintln!(
-            "cargo squint daemon: loaded {} in {:?} (+{} crates, {} shared in total; {} workspace(s))",
-            root.display(),
-            t.elapsed(),
-            after.saturating_sub(before),
-            after,
-            ra.workspaces().count()
-        );
-        Ok(())
-    };
-    eprintln!("cargo squint daemon: serving at {} (Ctrl-C to stop)", server.path().display());
-    if let Some(dir) = dir {
-        let root = project::load(Some(&dir.join("Cargo.toml")))?.root;
-        add(&mut ra, &mut locks, &root)?;
-    }
-
-    while let Ok((req, reply)) = rx.recv() {
-        if req.list {
-            let _ = reply.send(Response::Workspaces(ra.workspaces().map(PathBuf::from).collect()));
-            continue;
-        }
-        let root = req.root;
-        let loaded = ra.has_workspace(&root);
-        if !loaded && req.queries.is_empty() {
-            // A probe: don't make it wait; load now so the next run is warm.
-            let _ = reply.send(Response::Declined(format!("loading {}", root.display())));
-            if let Err(e) = add(&mut ra, &mut locks, &root) {
-                eprintln!("cargo squint daemon: can't load {}: {e:#}", root.display());
-            }
-            continue;
-        }
-        let stale = loaded && locks.get(&root).copied().flatten() != lock_mtime(&root);
-        if !loaded || stale {
-            if stale {
-                eprintln!("cargo squint daemon: {}/Cargo.lock changed; reloading", root.display());
-            }
-            if let Err(e) = add(&mut ra, &mut locks, &root) {
-                let _ = reply.send(Response::Declined(format!("can't load {}: {e:#}", root.display())));
-                continue;
-            }
-        }
-        ra.sync_from_disk(&root);
-        let _ = reply.send(Response::Answers(ra.resolve(&req.queries)));
-    }
-    drop(server);
     Ok(())
 }

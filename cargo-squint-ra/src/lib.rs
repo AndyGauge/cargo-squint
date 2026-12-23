@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Condvar, Mutex};
 use std::path::Path;
 
+pub mod daemon;
 pub mod shared;
 
 #[derive(Debug, Clone)]
@@ -62,6 +63,8 @@ pub struct RaResolver {
     options: Options,
     threads: usize,
     config_version: u32,
+    /// Modification times of files last synced from disk, so a sync re-reads only what changed.
+    disk_mtimes: HashMap<FileId, std::time::SystemTime>,
 }
 
 impl RaResolver {
@@ -86,6 +89,7 @@ impl RaResolver {
             options: options.clone(),
             threads: options.threads.max(1),
             config_version: 0,
+            disk_mtimes: HashMap::new(),
         }
     }
 
@@ -254,25 +258,46 @@ impl RaResolver {
     }
 
     /// Reload the workspace's own files (under `root`, outside `target/`) whose text on
-    /// disk differs from the database's, e.g. after a checkout or a `--fix`. Returns how
-    /// many changed. Files created since loading aren't known and stay unresolved.
+    /// disk differs from the database's, e.g. after a checkout or a `--fix`. Only files whose
+    /// modification time changed since the last sync are read, and files in `keep` (editor
+    /// buffers applied over the disk) are left alone. Returns how many changed. Files
+    /// created since loading aren't known and stay unresolved.
     pub fn sync_from_disk(&mut self, root: &Path) -> usize {
+        self.sync_from_disk_except(root, &HashSet::new())
+    }
+
+    pub fn sync_from_disk_except(&mut self, root: &Path, keep: &HashSet<std::path::PathBuf>) -> usize {
         let target = root.join("target");
         let files: Vec<(FileId, std::path::PathBuf)> = self
             .vfs
             .iter()
             .filter_map(|(id, path)| Some((id, AsRef::<Path>::as_ref(path.as_path()?).to_path_buf())))
-            .filter(|(_, path)| path.starts_with(root) && !path.starts_with(&target))
+            .filter(|(_, path)| path.starts_with(root) && !path.starts_with(&target) && !keep.contains(path))
             .collect();
         let mut changed = 0;
         for (id, path) in files {
+            let Ok(mtime) = std::fs::metadata(&path).and_then(|m| m.modified()) else { continue };
+            if self.disk_mtimes.get(&id) == Some(&mtime) {
+                continue;
+            }
             let Ok(text) = std::fs::read_to_string(&path) else { continue };
+            self.disk_mtimes.insert(id, mtime);
             if **self.db.file_text(id).text(&self.db) != *text {
                 self.db.set_file_text(id, &text);
                 changed += 1;
             }
         }
         changed
+    }
+
+    /// Set `file` back to its text on disk (after an editor overlay).
+    pub fn restore_from_disk(&mut self, file: &Path) {
+        if let (Some(id), Ok(text)) = (self.file_id(file), std::fs::read_to_string(file)) {
+            self.disk_mtimes.remove(&id);
+            if **self.db.file_text(id).text(&self.db) != *text {
+                self.db.set_file_text(id, &text);
+            }
+        }
     }
 
     fn file_id(&self, file: &Path) -> Option<FileId> {

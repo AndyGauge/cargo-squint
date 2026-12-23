@@ -25,6 +25,18 @@ pub struct Request {
     /// Ask a daemon which workspaces it has loaded instead.
     #[serde(default)]
     pub list: bool,
+    /// Editor buffers to use instead of the files on disk while answering (a language
+    /// server's open documents). A daemon applies exactly this set: buffers sent before
+    /// but not now go back to their disk text, so a request without overlays (a CLI run)
+    /// sees the disk.
+    #[serde(default)]
+    pub overlays: Vec<Overlay>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Overlay {
+    pub file: PathBuf,
+    pub text: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -118,7 +130,7 @@ pub fn query_socket(root: &Path, queries: &[Query]) -> Result<Vec<Resolution>, S
 }
 
 pub fn query_socket_within(root: &Path, queries: &[Query], timeout: Duration) -> Result<Vec<Resolution>, String> {
-    let request = Request { root: root.to_path_buf(), queries: queries.to_vec(), list: false };
+    let request = Request { root: root.to_path_buf(), queries: queries.to_vec(), list: false, overlays: vec![] };
     let mut why = String::from("no private socket directory");
     for path in [socket_path(root), daemon_socket_path()].into_iter().flatten() {
         match ask(&path, &request, timeout) {
@@ -135,10 +147,23 @@ pub fn probe(root: &Path) -> bool {
     query_socket_within(root, &[], Duration::from_secs(1)).is_ok()
 }
 
+/// Ask the user's daemon directly, with editor buffers to use instead of the disk (what a
+/// language server does). A workspace the daemon hasn't loaded yet is loaded first.
+pub fn query_daemon(
+    root: &Path,
+    queries: &[Query],
+    overlays: Vec<Overlay>,
+    timeout: Duration,
+) -> Result<Vec<Resolution>, String> {
+    let path = daemon_socket_path().ok_or("no private socket directory")?;
+    let request = Request { root: root.to_path_buf(), queries: queries.to_vec(), list: false, overlays };
+    answers(ask(&path, &request, timeout)?, &request)
+}
+
 /// The workspaces the user's daemon has loaded, if one is running.
 pub fn daemon_workspaces() -> Result<Vec<PathBuf>, String> {
     let path = daemon_socket_path().ok_or("no private socket directory")?;
-    let request = Request { root: PathBuf::new(), queries: vec![], list: true };
+    let request = Request { root: PathBuf::new(), queries: vec![], list: true, overlays: vec![] };
     match ask(&path, &request, Duration::from_secs(2))? {
         Response::Workspaces(roots) => Ok(roots),
         Response::Declined(why) => Err(why),
@@ -182,7 +207,7 @@ impl Helper {
     }
 
     pub fn query(&mut self, root: &Path, queries: &[Query]) -> Result<Vec<Resolution>, String> {
-        let request = Request { root: root.to_path_buf(), queries: queries.to_vec(), list: false };
+        let request = Request { root: root.to_path_buf(), queries: queries.to_vec(), list: false, overlays: vec![] };
         let response = exchange(&mut self.stdin, &mut self.stdout, &request)?;
         answers(response, &request)
     }
