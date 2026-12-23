@@ -36,6 +36,7 @@ modernize/                              # workspace root
 
   cargo-squint-ra/                   # type-aware Resolver on rust-analyzer (ra_ap_* =0.0.373, needs Rust 1.98)
     src/lib.rs                          # RaResolver: load, prepare (parallel def maps/impls), resolve queries per file
+    src/daemon.rs                       # the user's daemon: many workspaces, one db; overlays; idle exit
     src/shared.rs                       # Unix socket servers: per-workspace (LSP) and the user's daemon
                                         #   (RaResolver::add_workspace: many workspaces, one db, shared crates)
     src/main.rs                         # cargo-squint-ra [DIR]: typed scan, refine (asks a running LSP first)
@@ -44,9 +45,10 @@ modernize/                              # workspace root
   cargo-squint-lsp/                  # language server (tower-lsp) with typed diagnostics; rust-version 1.98
     src/diagnostics.rs                  # scans buffers with the real package (crate rules, versions), UTF-16 ranges
     src/server.rs                       # publish per edit; waits ≤250ms for typed verdicts, else follows up
-    src/typed.rs                        # rust-analyzer thread: edit bursts, newest request per doc; serves shared
-                                        #   queries against disk text (buffers swapped out and back)
-    tests/typed.rs                      # stdio test: expect lines + keystroke latency; `bench` (ignored) for real crates
+    src/typed.rs                        # typed backend: the shared daemon (started detached; open buffers sent as
+                                        #   overlays) or, with CARGO_SQUINT_DAEMON=0, its own rust-analyzer
+    tests/typed.rs                      # stdio test (own rust-analyzer): expect lines, latency; `bench` (ignored)
+    tests/lsp_daemon.rs                 # two editor sessions on one daemon: buffers vs disk, shared workspaces
 
   modernize-ecosystem/                  # generates rules/ecosystem.toml (latest versions, RustSec status, successors)
     Cargo.toml

@@ -100,7 +100,9 @@ A run that can't wait (`cargo squint json`, the agent hook) only uses a workspac
 
 ### In the editor
 
-`cargo-squint-lsp` publishes diagnostics on every edit: the syntax pass first, then the typed pass, waiting up to 250 ms for typed verdicts so ambiguous findings don't flash on and off. The repository includes a Zed extension (`zed-extension/`). Set `CARGO_SQUINT_TYPED=0` to run the server without rust-analyzer.
+`cargo-squint-lsp` publishes diagnostics on every edit: the syntax pass first, then the typed pass, waiting up to 250 ms for typed verdicts so ambiguous findings don't flash on and off. The repository includes a Zed extension (`zed-extension/`).
+
+Language servers use the shared daemon: the first one starts it (`cargo-squint-lsp --daemon`, detached), and every editor window, on any workspace, uses that one rust-analyzer along with your CLI runs. Requests carry the editor's unsaved buffers, which the daemon applies over the disk for that request only, so a CLI run still sees the saved files. A second workspace costs only the crates it doesn't share (the test fixtures: +1 crate, 0.4 s). The daemon exits after 30 minutes without requests (`CARGO_SQUINT_DAEMON_IDLE_SECS`); the next edit starts it again. `CARGO_SQUINT_DAEMON=0` gives each language server its own rust-analyzer instead, and `CARGO_SQUINT_TYPED=0` runs without one.
 
 ```sh
 cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-lsp
