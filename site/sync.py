@@ -25,6 +25,7 @@ OUT = SITE / "content" / "docs"
 SOURCES = [
     ("README.md", "guide", 1, "User guide"),
     ("AGENTS.md", "agents", 2, "For AI agents and contributors"),
+    ("docs/RULES.md", "rules", 3, None),
     ("docs/RESEARCH.md", "research", 10, None),
     ("docs/ECOSYSTEM-STUDY.md", "ecosystem-study", 11, None),
     ("docs/2026-11-9-research-older-projects.md", "older-projects", 12, None),
