@@ -11,6 +11,8 @@ pub struct Workspace {
     pub packages: Vec<Package>,
     /// Cargo.lock entries (empty if there's no lockfile).
     pub lock: Vec<LockPkg>,
+    /// `[workspace] exclude`: folders deliberately kept out of the workspace.
+    pub excluded: Vec<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -206,7 +208,28 @@ pub fn load(manifest_path: Option<&Path>) -> Result<Workspace> {
             }
         })
         .collect();
-    Ok(Workspace { root: meta.workspace_root, packages, lock })
+    let excluded = workspace_excludes(&meta.workspace_root);
+    Ok(Workspace { root: meta.workspace_root, packages, lock, excluded })
+}
+
+/// `[workspace] exclude` in the root manifest, as absolute paths. `cargo metadata`
+/// doesn't report it.
+fn workspace_excludes(root: &Path) -> Vec<PathBuf> {
+    #[derive(Deserialize)]
+    struct Manifest {
+        workspace: Option<Ws>,
+    }
+    #[derive(Deserialize)]
+    struct Ws {
+        #[serde(default)]
+        exclude: Vec<String>,
+    }
+    std::fs::read_to_string(root.join("Cargo.toml"))
+        .ok()
+        .and_then(|t| toml::from_str::<Manifest>(&t).ok())
+        .and_then(|m| m.workspace)
+        .map(|w| w.exclude.iter().map(|e| root.join(e)).collect())
+        .unwrap_or_default()
 }
 
 /// Parses "1.70", "1.70.0", or "1.99.0-nightly".

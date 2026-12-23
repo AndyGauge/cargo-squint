@@ -423,7 +423,7 @@ pub fn scan_source(
 /// Crates nested inside a package that `cargo metadata` doesn't list as workspace
 /// members. `source_files` leaves nested crates to be "analyzed on their own", so a
 /// crate that is not a member would otherwise be skipped without a word.
-pub fn unanalyzed_crates(packages: &[Package]) -> Vec<PathBuf> {
+pub fn unanalyzed_crates(packages: &[Package], excluded: &[PathBuf]) -> Vec<PathBuf> {
     let members: HashSet<&Path> = packages.iter().map(|p| p.root.as_path()).collect();
     let mut out = Vec::new();
     for pkg in packages {
@@ -436,6 +436,7 @@ pub fn unanalyzed_crates(packages: &[Package]) -> Vec<PathBuf> {
                 && e.file_type().is_dir()
                 && e.path().join("Cargo.toml").exists()
                 && !members.contains(e.path())
+                && !excluded.iter().any(|x| e.path().starts_with(x))
                 && !out.iter().any(|o: &PathBuf| e.path().starts_with(o))
             {
                 out.push(e.path().to_path_buf());
@@ -445,8 +446,11 @@ pub fn unanalyzed_crates(packages: &[Package]) -> Vec<PathBuf> {
     out
 }
 
+/// The package's `.rs` files, in path order (findings come out in a stable order on every
+/// filesystem).
 fn source_files(root: &Path) -> Vec<PathBuf> {
     walkdir::WalkDir::new(root)
+        .sort_by_file_name()
         .into_iter()
         .filter_entry(|e| {
             let name = e.file_name().to_string_lossy();
@@ -604,7 +608,7 @@ fn ecosystem_hits(pkg: &Package, cx: &Context, active: &[Active]) -> Vec<Hit> {
         let Some((path, lines, idx)) = locate_dep(&pkg.manifest_path, &text, dep.key()) else {
             continue;
         };
-        if let Some(status) = entry.status.as_deref() {
+        if let Some(status) = entry.status_for(dep.version().as_ref()) {
             if let Some(r) = rule_for(status) {
                 out.push(manifest_line_hit(
                     &active[r],
@@ -688,8 +692,7 @@ fn ecosystem_hits(pkg: &Package, cx: &Context, active: &[Active]) -> Vec<Hit> {
             continue;
         };
         let Some(status) = entry
-            .status
-            .as_deref()
+            .status_for(Version::parse(version).ok().as_ref())
             .filter(|s| ecosystem::HARD.contains(s))
         else {
             continue;
@@ -891,6 +894,10 @@ pub(crate) struct Scanner<'a> {
     pub import_at: Option<(LineColumn, bool)>,
     /// See [`Context::typed`].
     pub typed: bool,
+    /// Item attributes (by address) → the item's kind, for rules with `on`.
+    attr_items: HashMap<usize, &'static str>,
+    /// The kind of item the attribute being visited is on, if it's an item's.
+    attr_on: Option<&'static str>,
 }
 
 impl<'a> Scanner<'a> {
@@ -922,6 +929,8 @@ impl<'a> Scanner<'a> {
             enums: HashMap::new(),
             import_at: None,
             typed: false,
+            attr_items: HashMap::new(),
+            attr_on: None,
         };
         for leaf in &uses {
             let names: Vec<String> = leaf.segs.iter().map(|s| s.0.clone()).collect();
@@ -1081,6 +1090,12 @@ impl<'a> Scanner<'a> {
         note: Option<(Option<String>, bool)>,
     ) {
         let a = &self.rules[idx];
+        if a.rule.kind == Kind::Attribute
+            && !a.rule.on.is_empty()
+            && !self.attr_on.is_some_and(|k| a.rule.on.iter().any(|o| o == k))
+        {
+            return;
+        }
         // Keyed by rule, not id: a `.squint` can redefine an id, and which definition
         // applies to the file is only decided later (`Config::visible`).
         if !self.seen.insert((format!("{idx}:{}", detail.as_deref().unwrap_or("")), start.line, start.column)) {
@@ -1128,10 +1143,16 @@ impl<'a> Scanner<'a> {
     }
 
     /// Reports a built-in structural pattern over `node`'s span, with an optional rewrite.
+    /// A pattern rule with an `owner` is checked by the typed pass at `at` (the method
+    /// name): without types the finding stands; with them, another owner drops it.
     pub fn pattern(&mut self, name: &str, at: Span, edits: Option<Vec<Edit>>) {
         for i in self.indices(|r| r.kind == Kind::Pattern && r.pattern.as_deref() == Some(name)) {
             if self.import_ok(self.rules[i].rule) {
+                let before = self.out.len();
                 self.hit(i, at.start(), at.end(), edits.clone(), None, None);
+                if self.out.len() > before && !self.rules[i].rule.owner.is_empty() {
+                    self.out.last_mut().unwrap().resolve_at = vec![at.start()];
+                }
             }
         }
     }
@@ -1493,6 +1514,30 @@ impl<'a> Scanner<'a> {
     }
 }
 
+
+/// An item's kind (as a rule's `on` names it) and its attributes.
+fn item_attrs(i: &syn::Item) -> Option<(&'static str, &[syn::Attribute])> {
+    use syn::Item;
+    Some(match i {
+        Item::Const(x) => ("const", &x.attrs),
+        Item::Enum(x) => ("enum", &x.attrs),
+        Item::ExternCrate(x) => ("extern-crate", &x.attrs),
+        Item::Fn(x) => ("fn", &x.attrs),
+        Item::ForeignMod(x) => ("extern", &x.attrs),
+        Item::Impl(x) => ("impl", &x.attrs),
+        Item::Macro(x) => ("macro", &x.attrs),
+        Item::Mod(x) => ("mod", &x.attrs),
+        Item::Static(x) => ("static", &x.attrs),
+        Item::Struct(x) => ("struct", &x.attrs),
+        Item::Trait(x) => ("trait", &x.attrs),
+        Item::TraitAlias(x) => ("trait", &x.attrs),
+        Item::Type(x) => ("type", &x.attrs),
+        Item::Union(x) => ("union", &x.attrs),
+        Item::Use(x) => ("use", &x.attrs),
+        _ => return None,
+    })
+}
+
 pub(crate) fn path_segs(p: &syn::Path) -> Vec<Seg> {
     p.segments
         .iter()
@@ -1670,7 +1715,17 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         }
     }
 
+    fn visit_item(&mut self, i: &'ast syn::Item) {
+        if let Some((kind, attrs)) = item_attrs(i) {
+            for a in attrs {
+                self.attr_items.insert(std::ptr::from_ref(a) as usize, kind);
+            }
+        }
+        visit::visit_item(self, i);
+    }
+
     fn visit_attribute(&mut self, attr: &'ast syn::Attribute) {
+        self.attr_on = self.attr_items.get(&(std::ptr::from_ref(attr) as usize)).copied();
         let segs = path_segs(attr.path());
         self.check_attribute_arguments(attr, &segs);
         if let Some(last) = segs.last() {
@@ -1696,6 +1751,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         if matches!(attr.style, syn::AttrStyle::Inner(_)) && attr.path().is_ident("feature") {
             self.feature_gates(attr);
         }
+        self.attr_on = None;
         visit::visit_attribute(self, attr);
     }
 

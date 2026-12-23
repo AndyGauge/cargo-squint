@@ -224,7 +224,7 @@ Rewriting follows `cargo fix`: it refuses a dirty working tree (`--allow-dirty`,
 
 ## Limitations
 
-- Structural `pattern` detectors (`rusty/is-some-and` and friends) always match syntax only; they can't tell `Option::map_or` from another type's `map_or`, which is one reason they're opinions. The typed pass covers `method` and `symbol` rules.
+- Structural `pattern` detectors (`rusty/is-some-and` and friends) match syntax; they can't tell `Option::map_or` from another type's `map_or`, which is one reason they're opinions. The typed pass covers `method` and `symbol` rules, and `pattern` rules that name an `owner` (`rusty/is-none-or` is dropped on a `Result`).
 - Paths, macros and attributes are resolved through imports, but not through glob imports, unless `--typed` settles them.
 - Bodies of macros that aren't expression lists or statements (e.g. `lazy_static! { static ref … }`) aren't scanned.
 - A type alias in a `symbol` rule matches when the impl itself is written through the alias (as std writes `impl AtomicBool`), not when the impl is on the underlying type.

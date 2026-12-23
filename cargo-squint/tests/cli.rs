@@ -391,6 +391,46 @@ fn warns_about_nested_crates_that_are_not_workspace_members() {
 }
 
 #[test]
+fn excluded_nested_crates_are_not_reported() {
+    let dir = std::env::temp_dir().join(format!("cargo-squint-excluded-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("fixtures/inner/src")).unwrap();
+    let manifest = "[package]\nname = \"outer\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\nexclude = [\"fixtures\"]\n";
+    std::fs::write(dir.join("Cargo.toml"), manifest).unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "").unwrap();
+    std::fs::write(dir.join("fixtures/inner/Cargo.toml"), "[package]\nname = \"inner\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+    std::fs::write(dir.join("fixtures/inner/src/lib.rs"), "").unwrap();
+    let out = modernize(&dir, &["--format", "json", "--fail-on", "off"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("not workspace members"), "{stderr}");
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["coverage"]["unanalyzed_crates"], serde_json::json!([]), "{:#}", v["coverage"]);
+}
+
+#[test]
+fn async_trait_is_flagged_on_traits_not_impls() {
+    let dir = std::env::temp_dir().join(format!("cargo-squint-async-trait-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"at\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n").unwrap();
+    // The impls must keep the attribute: their traits are declared with it.
+    let lib = "#[async_trait::async_trait]\npub trait Store {\n    async fn get(&self) -> u8;\n}\n\npub struct S;\n\n\
+               #[async_trait::async_trait]\nimpl Store for S {\n    async fn get(&self) -> u8 { 1 }\n}\n\n\
+               #[tower_lsp::async_trait]\nimpl tower_lsp::LanguageServer for S {}\n";
+    std::fs::write(dir.join("src/lib.rs"), lib).unwrap();
+    let v = run_json(&dir.join("Cargo.toml"), &["--fail-on", "off"]);
+    let lines: Vec<u64> = v["packages"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule"] == "std/async-trait")
+        .map(|f| f["line"].as_u64().unwrap())
+        .collect();
+    assert_eq!(lines, [1], "{v:#}");
+}
+
+#[test]
 fn reports_how_much_source_was_not_scanned() {
     let dir = std::env::temp_dir().join(format!("cargo-squint-coverage-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -466,6 +506,8 @@ fn project_rules_name_symbols_arguments_and_attribute_values_and_cascade() {
     assert_eq!(
         found,
         [
+            // legacy/.squint redefines the id below it; vendored/ is `root = true`.
+            want("shop/fetch", "src/legacy/mod.rs", 4, "Legacy code: migrate off `Backend::fetch` by Q3."),
             // Only the `Relaxed` store: not `SeqCst`, not a variable that can't be judged by name.
             want("shop/seqcst", "src/lib.rs", 11, "`READY` is read across threads: store it with `SeqCst`."),
             // Not `Cache::fetch` in cache.rs, which never names the trait.
@@ -473,8 +515,6 @@ fn project_rules_name_symbols_arguments_and_attribute_values_and_cascade() {
             want("shop/camel", "src/lib.rs", 18, "API types are camelCase."),
             // The crate's .squint replaces the built-in rule of the same id.
             want("rusty/trim_left", "src/lib.rs", 25, "Shop style: `trim_start`."),
-            // legacy/.squint redefines the id below it; vendored/ is `root = true`.
-            want("shop/fetch", "src/legacy/mod.rs", 4, "Legacy code: migrate off `Backend::fetch` by Q3."),
         ]
     );
     let fixes: Vec<(String, String)> = v["packages"][0]["findings"]

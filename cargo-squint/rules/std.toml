@@ -259,6 +259,9 @@ category = "std"
 plan = "Now in std"
 names = ["async_trait"]
 paths = ["async_trait::async_trait"]
+# An impl must match its trait: flag where the trait is declared, never an impl of
+# someone else's `#[async_trait]` trait (tower-lsp's `LanguageServer`, …).
+on = ["trait"]
 since_rust = "1.75"
 message = "`async fn` in traits is native since Rust 1.75. Keep `#[async_trait]` only if you need `dyn Trait` or `Send` bounds you can't spell with `-> impl Future + Send`."
 docs = "https://blog.rust-lang.org/2023/12/21/async-fn-rpit-in-traits.html"

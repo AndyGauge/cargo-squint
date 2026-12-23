@@ -149,6 +149,7 @@ pub fn probe(root: &Path) -> bool {
 
 /// Ask the user's daemon directly, with editor buffers to use instead of the disk (what a
 /// language server does). A workspace the daemon hasn't loaded yet is loaded first.
+#[allow(dead_code)] // library API (the language server); unused by the CLI binary
 pub fn query_daemon(
     root: &Path,
     queries: &[Query],

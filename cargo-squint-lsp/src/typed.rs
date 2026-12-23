@@ -188,7 +188,7 @@ fn lock_mtime(root: &Path) -> Option<SystemTime> {
 
 /// Use the shared daemon unless `CARGO_SQUINT_DAEMON=0` (it needs Unix sockets).
 fn daemon_wanted() -> bool {
-    cfg!(unix) && std::env::var("CARGO_SQUINT_DAEMON").map_or(true, |v| v != "0")
+    cfg!(unix) && !std::env::var("CARGO_SQUINT_DAEMON").is_ok_and(|v| v == "0")
 }
 
 /// Reach the user's daemon (starting it if none is running) and wait until it has `root`

@@ -204,6 +204,7 @@ last_release = "2026-10-19"
 status = "vulnerable"
 evidence = ["RUSTSEC-2026-0262 (2026-08-20): append-only-vec 0.1.9 was removed from crates.io due to a malicious dependency (no patched version)"]
 advisories = ["RUSTSEC-2026-0262"]
+unaffected = ["< 0.1.9", "> 0.1.9"]
 
 [crates.appendix]
 latest = "0.2.2"
@@ -236,6 +237,7 @@ last_release = "2025-09-20"
 status = "vulnerable"
 evidence = ["RUSTSEC-2020-0047 (2020-09-26): array_queue pop_back() may cause a use-after-free (no patched version)"]
 advisories = ["RUSTSEC-2020-0047"]
+unaffected = ["< 0.3.0"]
 
 [crates.arrayref]
 latest = "0.3.9"
@@ -243,6 +245,7 @@ last_release = "2024-09-14"
 status = "vulnerable"
 evidence = ["RUSTSEC-2026-0260 (2026-08-20): arrayref 0.3.10 was removed from crates.io due to a malicious dependency (no patched version)"]
 advisories = ["RUSTSEC-2026-0260"]
+unaffected = ["<= 0.3.9"]
 
 [crates.arrayvec]
 latest = "0.7.8"
@@ -744,6 +747,7 @@ recent_downloads = 184
 status = "unmaintained"
 evidence = ["RUSTSEC-2016-0006 (2016-12-15): cassandra crate is unmaintained; use cassandra-cpp instead", "repository moved: tupshin/cassandra-rust → tupshin/cassandra-rs"]
 advisories = ["RUSTSEC-2016-0006"]
+unaffected = ["> 0.8.1"]
 
 [crates.cast]
 latest = "0.3.0"
@@ -1102,6 +1106,7 @@ last_release = "2018-12-14"
 status = "vulnerable"
 evidence = ["RUSTSEC-2024-0018 (2024-02-27): ObjectPool creates uninitialized memory when freeing objects (no patched version)"]
 advisories = ["RUSTSEC-2024-0018"]
+unaffected = ["< 0.6.0"]
 
 [crates.crc]
 latest = "3.4.0"
@@ -1885,6 +1890,7 @@ last_release = "2026-11-07"
 status = "vulnerable"
 evidence = ["RUSTSEC-2026-0281 (2026-09-07): greentic-setup 1.3.1-dev.34027618345 was removed from crates.io due to containing malicious code (no patched version)"]
 advisories = ["RUSTSEC-2026-0281"]
+unaffected = ["< 1.3.1-dev.34027618345", "> 1.3.1-dev.34027618345"]
 
 [crates.greentic-setup-dev]
 latest = "1.3.29488015798"
@@ -1892,6 +1898,7 @@ last_release = "2026-11-07"
 status = "vulnerable"
 evidence = ["RUSTSEC-2026-0280 (2026-09-07): greentic-setup-dev 1.3.34027618345 was removed from crates.io due to containing malicious code (no patched version)"]
 advisories = ["RUSTSEC-2026-0280"]
+unaffected = ["< 1.3.34027618345", "> 1.3.34027618345"]
 
 [crates.group]
 latest = "0.14.0"
@@ -1967,6 +1974,7 @@ last_release = "2026-09-10"
 status = "vulnerable"
 evidence = ["RUSTSEC-2026-0118 (2026-05-01): NSEC3 closest-encloser proof validation enters unbounded loop on cross-zone responses (no patched version)"]
 advisories = ["RUSTSEC-2026-0118"]
+unaffected = ["< 0.25.0-alpha.3", ">= 0.26.0-beta.1"]
 
 [crates.hickory-recursor]
 latest = "0.25.2"
@@ -2219,6 +2227,7 @@ last_release = "2024-10-12"
 status = "vulnerable"
 evidence = ["RUSTSEC-2026-0266 (2026-08-20): internment 0.8.7 was removed from crates.io due to a malicious dependency (no patched version)"]
 advisories = ["RUSTSEC-2026-0266"]
+unaffected = ["<= 0.8.6"]
 
 [crates.ipnet]
 latest = "2.12.2"
@@ -2424,6 +2433,7 @@ recent_downloads = 8334
 status = "unmaintained"
 evidence = ["RUSTSEC-2016-0004 (2016-09-10): libusb is unmaintained; use rusb instead"]
 advisories = ["RUSTSEC-2016-0004"]
+unaffected = ["> 0.3.0"]
 
 [crates.linux-raw-sys]
 latest = "0.12.1"
@@ -2510,6 +2520,7 @@ recent_downloads = 1814034
 status = "unmaintained"
 evidence = ["RUSTSEC-2020-0144 (2020-02-10): lzw is unmaintained"]
 advisories = ["RUSTSEC-2020-0144"]
+unaffected = ["> 0.10.0"]
 
 [[crates.lzw.successors]]
 name = "weezl"
@@ -2602,6 +2613,7 @@ recent_downloads = 2770436
 status = "unmaintained"
 evidence = ["RUSTSEC-2020-0077 (2020-12-02): memmap is unmaintained"]
 advisories = ["RUSTSEC-2020-0077"]
+unaffected = ["> 0.7.0"]
 
 [[crates.memmap.successors]]
 name = "memmap2"
@@ -3823,6 +3835,7 @@ recent_downloads = 217327538
 status = "unmaintained"
 evidence = ["RUSTSEC-2025-0010 (2025-03-05): Versions of *ring* prior to 0.17 are unmaintained."]
 advisories = ["RUSTSEC-2025-0010"]
+unaffected = [">= 0.17"]
 
 [crates.rio]
 latest = "0.9.4"
@@ -3908,6 +3921,7 @@ recent_downloads = 4619
 status = "unmaintained"
 evidence = ["RUSTSEC-2020-0003 (2020-01-20): rust_sodium is unmaintained; switch to a modern alternative"]
 advisories = ["RUSTSEC-2020-0003"]
+unaffected = ["> 0.10.2"]
 
 [crates.rustc-demangle]
 latest = "0.1.28"
@@ -3973,6 +3987,7 @@ last_release = "2026-06-05"
 status = "vulnerable"
 evidence = ["RUSTSEC-2020-0051 (2020-10-01): Obsolete versions of the rustsec crate do not support the new V3 advisory format (no patched version)"]
 advisories = ["RUSTSEC-2020-0051"]
+unaffected = [">= 0.19.0"]
 
 [crates.rusttype]
 latest = "0.9.3"
@@ -4541,6 +4556,7 @@ recent_downloads = 1936725
 status = "unmaintained"
 evidence = ["RUSTSEC-2020-0056 (2020-05-04): stdweb is unmaintained"]
 advisories = ["RUSTSEC-2020-0056"]
+unaffected = ["> 0.4.20"]
 
 [[crates.stdweb.successors]]
 name = "js-sys"
@@ -4732,6 +4748,7 @@ recent_downloads = 25247301
 status = "unmaintained"
 evidence = ["RUSTSEC-2018-0015 (2018-11-19): term is looking for a new maintainer"]
 advisories = ["RUSTSEC-2018-0015"]
+unaffected = ["> 0.6.1"]
 
 [[crates.term.successors]]
 name = "termcolor"
@@ -4794,6 +4811,7 @@ recent_downloads = 999945
 status = "unmaintained"
 evidence = ["RUSTSEC-2020-0010 (2020-02-28): tiberius is unmaintained", "repository moved: prisma/tiberius → tiberius-rs/tiberius"]
 advisories = ["RUSTSEC-2020-0010"]
+unaffected = ["> 0.3.2"]
 
 [[crates.tiberius.successors]]
 name = "sqlx"
@@ -5245,6 +5263,7 @@ recent_downloads = 5253759
 status = "unmaintained"
 evidence = ["RUSTSEC-2025-0017 (2025-03-23): The trust-dns project has been rebranded to hickory-dns"]
 advisories = ["RUSTSEC-2025-0017"]
+unaffected = ["<= 0.23.0"]
 
 [crates.try-lock]
 latest = "0.2.5"

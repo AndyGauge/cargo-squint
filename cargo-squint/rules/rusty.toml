@@ -72,6 +72,8 @@ source = "bat, src/printer.rs"
 id = "rusty/is-none-or"
 kind = "pattern"
 pattern = "is-none-or"
+# `Result` has `map_or` but no `is_none_or`; the typed pass drops those.
+owner = ["core::option::Option"]
 category = "rusty"
 plan = "Option & Result"
 since_rust = "1.82"

@@ -153,7 +153,7 @@ enum Verdict {
 /// or item it's about; for an argument rule, `answers[1]` is the argument.
 fn verdict(rule: &Rule, answers: &[Resolution]) -> Verdict {
     let item = match rule.kind {
-        Kind::Method => match answers.first() {
+        Kind::Method | Kind::Pattern if !rule.owner.is_empty() => match answers.first() {
             Some(Resolution::Function { owners, .. }) => {
                 match rule.owner.iter().find(|o| owners.iter().any(|owner| owner_matches(o, owner))) {
                     Some(o) => Verdict::Confirmed(o.clone()),

@@ -27,6 +27,10 @@ pub struct Entry {
     pub status: Option<String>,
     #[serde(default)]
     pub evidence: Vec<String>,
+    /// Version requirements the status doesn't apply to (`>= 0.17`): the status comes
+    /// from one advisory that covers only older (or some) versions.
+    #[serde(default)]
+    pub unaffected: Vec<String>,
     #[serde(default)]
     pub std_successors: Vec<String>,
     #[serde(default)]
@@ -52,6 +56,15 @@ pub fn load(path: Option<&Path>) -> Result<Ecosystem> {
 }
 
 impl Entry {
+    /// The status for this version of the crate: `None` if the version is outside what
+    /// the status covers. An unknown version gets the status.
+    pub fn status_for(&self, version: Option<&semver::Version>) -> Option<&str> {
+        let clear = version.is_some_and(|v| {
+            self.unaffected.iter().any(|req| semver::VersionReq::parse(req).is_ok_and(|r| r.matches(v)))
+        });
+        if clear { None } else { self.status.as_deref() }
+    }
+
     /// "Evidence: …. Recommended: …. Also consider: …" for a finding's detail line.
     pub fn advice(&self) -> String {
         let mut parts = Vec::new();
@@ -89,6 +102,18 @@ mod tests {
 
     fn succ(name: &str, recommended: bool) -> Successor {
         Successor { name: name.into(), recommended, why: vec!["named as an alternative in RUSTSEC-X".into()] }
+    }
+
+    #[test]
+    fn status_only_for_covered_versions() {
+        // RUSTSEC-2025-0010: ring before 0.17 is unmaintained.
+        let e = Entry { status: Some("unmaintained".into()), unaffected: vec![">= 0.17".into()], ..Entry::default() };
+        let v = |s: &str| semver::Version::parse(s).unwrap();
+        assert_eq!(e.status_for(Some(&v("0.16.20"))), Some("unmaintained"));
+        assert_eq!(e.status_for(Some(&v("0.17.14"))), None);
+        assert_eq!(e.status_for(None), Some("unmaintained"));
+        let everywhere = Entry { status: Some("unmaintained".into()), ..Entry::default() };
+        assert_eq!(everywhere.status_for(Some(&v("9.0.0"))), Some("unmaintained"));
     }
 
     #[test]

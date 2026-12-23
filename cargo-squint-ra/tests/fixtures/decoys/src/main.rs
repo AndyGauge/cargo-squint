@@ -85,4 +85,8 @@ fn main() {
     // An argument rule: only the `AtomicBool` store, only with another variant.
     READY.store(true, Ordering::Relaxed); // expect: decoys/seqcst
     Shelf.store(true, Ordering::Relaxed); // expect: none
+
+    // A pattern rule with an owner: `Result` has `map_or` but no `is_none_or`.
+    let p = Some(3).map_or(true, |v| v > 2); // expect: rusty/is-none-or
+    let q = "4".parse::<u8>().map_or(true, |v| v > 2); // expect: none
 }
