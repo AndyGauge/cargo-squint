@@ -1,6 +1,6 @@
 [package]
 name = "squint-battery-pack"
-version = "0.1.0"
+version = "0.1.1"
 description = "Modernize a Rust crate: cargo-squint finds ecosystem upgrades, std replacements and edition work; this pack curates the modern defaults it recommends"
 edition.workspace = true
 license.workspace = true

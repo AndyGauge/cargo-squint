@@ -2235,6 +2235,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "modernize-battery-pack"
+version = "0.1.1"
+dependencies = [
+ "anyhow",
+ "battery-pack",
+ "clap",
+ "memmap2",
+ "rand 0.10.3",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "modernize-ecosystem"
 version = "0.1.0"
 dependencies = [
@@ -4310,7 +4323,7 @@ dependencies = [
 
 [[package]]
 name = "squint-battery-pack"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "battery-pack",

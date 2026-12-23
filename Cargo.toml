@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["cargo-squint", "squint-battery-pack", "modernize-ecosystem", "cargo-squint-lsp", "cargo-squint-ra"]
+members = ["cargo-squint", "squint-battery-pack", "modernize-battery-pack", "modernize-ecosystem", "cargo-squint-lsp", "cargo-squint-ra"]
 exclude = ["cargo-squint/tests/fixtures", "cargo-squint-ra/tests/fixtures"]
 
 [workspace.package]
