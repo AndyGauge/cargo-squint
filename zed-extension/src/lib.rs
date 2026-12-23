@@ -14,7 +14,7 @@ impl zed::Extension for SquintExtension {
     ) -> Result<zed::Command> {
         let command = worktree
             .which("cargo-squint-lsp")
-            .ok_or("cargo-squint-lsp not on PATH; run `cargo install --path cargo-squint-lsp`")?;
+            .ok_or("cargo-squint-lsp not on PATH; run `cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-lsp`")?;
         Ok(zed::Command {
             command,
             args: vec![],

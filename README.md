@@ -29,8 +29,7 @@ Ecosystem-wide modernization for Rust crates. Clippy tells you about your code; 
 `cargo squint` reports like rustc and rewrites like rustfmt:
 
 ```sh
-cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint
-# or, from a checkout: cargo install --path cargo-squint
+cargo install --locked cargo-squint
 cargo squint                       # rustc-style diagnostics with suggested rewrites
 cargo squint --diff                # preview the safe rewrites as a diff (exit 1 if any)
 cargo squint --fix                 # apply safe, behavior-preserving rewrites
@@ -156,7 +155,7 @@ Without types, a symbol rule matches by name where the file spells out the path 
 `Backend` is a false positive, and a call through a type alias or generic that never names the
 trait is missed. `--typed` settles both: every match must resolve to that exact item (and argument
 value). It asks a running `cargo-squint-lsp` for the workspace, or else starts
-`cargo-squint-ra` (`cargo install --path cargo-squint-ra`; needs Rust 1.98) and keeps it for
+`cargo-squint-ra` (`cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-ra`; needs Rust 1.98) and keeps it for
 the whole run. Each finding then says what it resolved to.
 
 ## How it works

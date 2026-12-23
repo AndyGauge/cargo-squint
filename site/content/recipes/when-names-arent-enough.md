@@ -77,4 +77,4 @@ src/lib.rs:10 warn shop/fetch
 src/aliases.rs:3 warn shop/fetch
 ```
 
-`cargo squint --typed` asks a running `cargo-squint-lsp` for the workspace, or starts `cargo-squint-ra` (`cargo install --path cargo-squint-ra`, needs Rust 1.98) and keeps it for the run. Each typed finding notes what it resolved to, e.g. ``resolved to `shop::store::Backend::fetch` ``.
+`cargo squint --typed` asks a running `cargo-squint-lsp` for the workspace, or starts `cargo-squint-ra` (`cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-ra`, needs Rust 1.98) and keeps it for the run. Each typed finding notes what it resolved to, e.g. ``resolved to `shop::store::Backend::fetch` ``.
