@@ -88,7 +88,7 @@ struct Args {
     fail_on: Level,
     /// Check method and symbol rules against real types: asks a running
     /// cargo-squint-lsp for this workspace, else starts cargo-squint-ra
-    /// (`cargo install --path cargo-squint-ra`, which needs Rust 1.98)
+    /// (`cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-ra`, which needs Rust 1.98)
     #[arg(long)]
     typed: bool,
     /// Print the rule database and exit
@@ -170,7 +170,8 @@ fn run(args: Args) -> Result<ExitCode> {
     if typed.as_ref().is_some_and(|r| !r.available()) {
         anyhow::bail!(
             "--typed needs a running cargo-squint-lsp for this workspace, or cargo-squint-ra \
-             (`cargo install --path cargo-squint-ra`; needs Rust 1.98, or set CARGO_SQUINT_RA)"
+             (`cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-ra`; \
+             needs Rust 1.98, or set CARGO_SQUINT_RA)"
         );
     }
     let analyze = |ws: &project::Workspace| -> Result<Vec<scan::PackageReport>> {

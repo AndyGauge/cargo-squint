@@ -7,6 +7,11 @@ license.workspace = true
 rust-version.workspace = true
 keywords = ["cargo", "subcommand", "upgrade", "lint", "migration"]
 categories = ["development-tools::cargo-plugins"]
+repository = "https://github.com/AndyGauge/cargo-squint"
+homepage = "https://andygauge.github.io/cargo-squint/"
+readme = "../README.md"
+# The CLI tests need fixtures that are packages of their own (not shipped).
+exclude = ["tests"]
 
 [dependencies]
 anyhow = "1"

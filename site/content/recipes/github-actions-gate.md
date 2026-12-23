@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint
+      - run: cargo install --locked cargo-squint
       - run: cargo squint --fail-on warn --min-level warn
 ```
 
