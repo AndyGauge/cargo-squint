@@ -182,6 +182,11 @@ pub struct Rule {
     /// With `argument`: the value to use instead (also the fix).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prefer: Option<String>,
+    /// For `attribute` rules: only flag the attribute on these items (`trait`, `impl`,
+    /// `fn`, … as in [`ITEMS`]). An impl's attributes must match its trait's, so a rule
+    /// about how traits are declared names `trait` and leaves impls alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on: Vec<String>,
     /// Names to skip (for `extern-crate`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exclude: Vec<String>,
@@ -223,6 +228,12 @@ pub struct Rule {
     #[serde(skip)]
     pub scope: Option<PathBuf>,
 }
+
+/// Items an `attribute` rule's `on` can name.
+pub const ITEMS: &[&str] = &[
+    "const", "enum", "extern", "extern-crate", "fn", "impl", "macro", "mod", "static", "struct", "trait", "type", "union",
+    "use",
+];
 
 /// Which argument a rule looks at.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -445,6 +456,14 @@ pub fn parse(source: &str, text: &str) -> Result<Vec<Rule>> {
             (Some(Argument::Index(_)), _) => bail!("{}: `argument = <index>` needs kind = \"symbol\"", ctx()),
             (Some(Argument::Key(_)), _) => {
                 bail!("{}: `argument = \"<key>\"` needs kind = \"attribute\" with `names` or `paths`", ctx())
+            }
+        }
+        if !r.on.is_empty() {
+            if r.kind != Kind::Attribute {
+                bail!("{}: `on` needs kind = \"attribute\"", ctx());
+            }
+            if let Some(bad) = r.on.iter().find(|o| !ITEMS.contains(&o.as_str())) {
+                bail!("{}: `on` can't name {bad:?}; items are {}", ctx(), ITEMS.join(", "));
             }
         }
         r.segs = r

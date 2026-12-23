@@ -17,6 +17,8 @@ pub struct Advisory {
     /// `unmaintained`, `unsound`, `notice`; `None` for a vulnerability.
     pub informational: Option<String>,
     pub patched: Vec<String>,
+    /// Versions the advisory never applied to (`>= 0.17`).
+    pub unaffected: Vec<String>,
     pub title: String,
     pub alternatives: Vec<Alternative>,
 }
@@ -62,6 +64,8 @@ struct FrontAdvisory {
 struct FrontVersions {
     #[serde(default)]
     patched: Vec<String>,
+    #[serde(default)]
+    unaffected: Vec<String>,
 }
 
 /// All live (not withdrawn) advisories for crates, keyed by package name.
@@ -102,6 +106,7 @@ pub fn parse(text: &str) -> Result<Option<Advisory>> {
         date: front.advisory.date,
         informational: front.advisory.informational,
         patched: front.versions.patched,
+        unaffected: front.versions.unaffected,
         title,
         alternatives,
     }))
@@ -194,6 +199,16 @@ fn links(line: &str) -> Vec<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_the_versions_an_advisory_covers() {
+        let text = "```toml\n[advisory]\nid = \"RUSTSEC-2025-0010\"\npackage = \"ring\"\ndate = \"2025-03-05\"\n\
+                    informational = \"unmaintained\"\n\n[versions]\npatched = []\nunaffected = [ \">= 0.17\" ]\n```\n\n\
+                    # Versions of *ring* prior to 0.17 are unmaintained.\n";
+        let a = parse(text).unwrap().unwrap();
+        assert!(a.is_unmaintained());
+        assert_eq!(a.unaffected, [">= 0.17"]);
+    }
 
     #[test]
     fn parses_atty_advisory() {

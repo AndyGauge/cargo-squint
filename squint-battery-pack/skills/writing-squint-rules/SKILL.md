@@ -51,7 +51,7 @@ values = ["std::sync::atomic::Ordering::Relaxed"] # optional: flag only these
 message = "Store `READY` with `SeqCst`."
 ```
 
-On `kind = "attribute"` rules (with `names` or `paths`), `argument = "key"` checks a `key = value` inside the attribute against `values`/`prefer`, as written. For `method` rules, `owner = ["crate::Trait"]` says where the method is defined. Without types these match by name (symbols where the file names the owner); `cargo squint --typed` checks each match resolves to that item.
+On `kind = "attribute"` rules (with `names` or `paths`), `argument = "key"` checks a `key = value` inside the attribute against `values`/`prefer`, as written. `on = ["trait"]` limits an attribute rule to those items (an impl's attributes must match its trait's, so rules about how traits are declared name `trait`). For `method` rules, `owner = ["crate::Trait"]` says where the method is defined; on a `pattern` rule, it lets typed runs drop matches on other types. Without types these match by name (symbols where the file names the owner); `cargo squint --typed` checks each match resolves to that item.
 
 Other fields: `names` (method/macro/attribute names), `requires_import` (method rules fire only in files importing one of these paths), `since_rust` (replacement's minimum Rust; noted against `rust-version`), `min_edition` / `below_edition`, `exclude` (extern-crate names), `to_version` (auto-bump for `dependency` rules).
 

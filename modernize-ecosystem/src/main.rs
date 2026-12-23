@@ -73,6 +73,10 @@ struct Entry {
     evidence: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     advisories: Vec<String>,
+    /// Versions the status doesn't apply to: set when it rests on one advisory that
+    /// covers only some versions (its `patched` and `unaffected` ranges).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unaffected: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     std_successors: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -175,8 +179,12 @@ fn analyze(
     let mut e = Entry { latest: info.latest.clone(), last_release: info.last_release.clone(), ..Entry::default() };
     let mut statuses: Vec<&'static str> = Vec::new();
 
+    let mut from_advisories: Vec<&Advisory> = Vec::new();
     let label = |a: &Advisory| if a.id == "RUSTSEC-0000-0000" { "RustSec advisory (ID pending)".to_owned() } else { a.id.clone() };
     for a in advs {
+        if a.is_unmaintained() || a.is_unpatched_vulnerability() {
+            from_advisories.push(a);
+        }
         if a.is_unmaintained() {
             statuses.push("unmaintained");
             e.evidence.push(format!("{} ({}): {}", label(a), a.date, a.title));
@@ -247,6 +255,13 @@ fn analyze(
                 }
             }
         }
+    }
+
+    // A status that rests on one advisory holds only for the versions it covers.
+    if let [a] = from_advisories[..]
+        && statuses.len() == 1
+    {
+        e.unaffected = a.patched.iter().chain(&a.unaffected).cloned().collect();
     }
 
     // Primary status, most severe first.
