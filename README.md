@@ -6,6 +6,10 @@ Most linters pick one model. Syntactic tools parse each file and match patterns:
 
 `cargo squint` is a hybrid. Every file goes through a fast syntactic pass. Only the handful of findings that need types to be sure are sent to rust-analyzer, which answers from a warm, shared instance, so the type-aware part costs milliseconds per edit instead of seconds per run.
 
+![In Zed: a deprecated `trim_left` is flagged the moment it's pasted, fixed from the quick-fix menu, then undone and redone](docs/media/quick-fix.gif)
+
+*In Zed: `name.trim_left()` is flagged as soon as it's pasted (types confirm it's `str`'s method), the quick fix makes it `trim_start`, and undo/redo bring the problem back and fix it again. Each typed check takes about 3 ms.*
+
 ```
           every file                      a few spans                     one warm instance
   ┌──────────────────────────┐   ┌───────────────────────────────┐   ┌──────────────────────────┐
