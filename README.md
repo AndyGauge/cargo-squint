@@ -28,9 +28,11 @@ Most linters pick one model. Syntactic tools parse each file and match patterns:
 | whole crate, cold | ~150 ms | seconds (build or load) | ~150 ms; types load only if a finding needs them |
 | `Cache::fetch` vs `Backend::fetch` | guesses by name | exact | exact, checked only where names are ambiguous |
 | a call through a type alias | missed | found | found |
-| memory | small | large | small, plus one shared analyzer when typed |
+| peak memory, `sqlx-postgres` | 28 MB | 1.4 GB (rust-analyzer) | 28 MB; 1.3 GB for types, loaded once and shared |
 
 Measured on one machine (Apple Silicon, 12 threads) while building this; the numbers are reproducible with the tests below, not a benchmark suite. On `sqlx-postgres` (20k lines, ~200 dependencies): the syntax pass takes ~140 ms, a typed CLI run that loads rust-analyzer itself takes ~2.8 s, and the same run with the language server already open takes **0.16 s**. In the editor, a keystroke to updated typed diagnostics is ~3.3 ms.
+
+Memory is peak resident size from `/usr/bin/time -l` on the same crate. The syntax pass peaks at **28 MB**. Stock rust-analyzer (`rust-analyzer analysis-stats`, the full analysis an editor works toward) peaks at 1.4 GB. The typed pass is rust-analyzer too, so it costs about the same (1.3 GB with `cargo-squint-ra` loading it alone; it skips type inference for bodies no finding asks about). The hybrid doesn't make types cheaper. It saves memory in two ways: a run that types can't change stays at 28 MB, and when types are needed, one instance serves the editor, the CLI and agents, for every workspace (below). An editor running its own rust-analyzer next to `cargo-squint-lsp` still holds two copies.
 
 ### How the typed pass stays cheap
 
