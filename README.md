@@ -46,6 +46,8 @@ The typed pass only ever removes findings it can disprove, or confirms ones the 
 cargo install --locked cargo-squint
 cargo squint                       # rustc-style diagnostics with suggested rewrites
 cargo squint --typed               # settle method and symbol rules with real types
+cargo squint json                  # the report as JSON for agents; typed when a daemon is warm
+cargo squint daemon                # one warm rust-analyzer for every workspace you open
 cargo squint --diff                # preview the safe rewrites as a diff (exit 1 if any)
 cargo squint --fix                 # apply safe, behavior-preserving rewrites
 cargo squint --dangerous           # apply everything it can, then `cargo check` and revert what broke
@@ -77,6 +79,24 @@ help: rewrite, applied by `cargo squint --fix`
 ```
 
 `--typed` needs rust-analyzer: a running `cargo-squint-lsp` for the workspace, or the helper (`cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-ra`; needs Rust 1.98). The CLI itself builds on Rust 1.88 and never links rust-analyzer.
+
+### One daemon for every workspace
+
+`cargo squint daemon` keeps rust-analyzer warm without an editor, for every workspace on your machine at once. It loads a workspace the first time any `cargo squint` run asks about it and keeps it. All workspaces live in one rust-analyzer database, so what they have in common (the standard library, and dependencies at the same version and features) is loaded and analyzed once:
+
+| | memory |
+|---|---|
+| `project-rules` fixture alone | 540 MB |
+| …and `sqlx-postgres` added to the same daemon | 1,127 MB |
+| the two in separate processes | 1,828 MB |
+
+A run that can't wait (`cargo squint json`, the agent hook) only uses a workspace the daemon has already loaded; asking about a new one starts its load, so the next run is typed. An explicit `--typed` waits for the load. A workspace whose `Cargo.lock` changes is reloaded. `cargo squint daemon --status` lists what's loaded. The daemon is `cargo-squint-ra` (Rust 1.98); the CLI starts it.
+
+### For agents
+
+`cargo squint json` is the report for tools and agents: every finding with its rule, level and message, each fix's edits with exact positions (line, column and byte offsets), and a top-level `typed` saying whether types were checked (`shared`, `helper` or `off`). A finding with a `fix` is mechanical; one without needs judgment (`cargo squint --explain <rule>` gives the rationale and examples).
+
+`cargo squint hook` is a PostToolUse hook: after an agent edits a Rust file, it prints that file's findings as context for the agent, and nothing if the file is clean. It reads Symposium's hook format (any agent Symposium drives) or Claude Code's (`--format claude`), takes a fraction of a second, uses types when a daemon is warm, and always exits 0. `squint-battery-pack` declares it for [Symposium](https://symposium.dev), so adding the pack wires it up.
 
 ### In the editor
 

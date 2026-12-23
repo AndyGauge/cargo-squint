@@ -15,10 +15,9 @@ use ra_ap_hir::{
 use ra_ap_hir_ty::method_resolution::InherentImpls;
 use ra_ap_ide_db::RootDatabase;
 use ra_ap_ide_db::base_db::{self, SourceDatabase, relevant_crates};
-use ra_ap_load_cargo::{LoadCargoConfig, ProcMacroServerChoice, load_workspace_at};
 use ra_ap_paths::AbsPathBuf;
 use ra_ap_proc_macro_api::client::ProcMacroClient;
-use ra_ap_project_model::{CargoConfig, CargoFeatures, RustLibSource};
+use ra_ap_project_model::{CargoConfig, CargoFeatures, ProjectManifest, ProjectWorkspace, RustLibSource};
 use ra_ap_syntax::{AstNode, SyntaxKind, SyntaxToken, TextSize, ast};
 use ra_ap_vfs::{FileId, Vfs, VfsPath};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
@@ -49,37 +48,169 @@ impl Default for Options {
     }
 }
 
+/// rust-analyzer for one or more Cargo workspaces, in one database. Crates the workspaces
+/// have in common (the sysroot, and dependencies at the same version with the same
+/// features and cfg) are one crate in the graph, so they're analyzed and stored once.
 pub struct RaResolver {
     db: RootDatabase,
     vfs: Vfs,
+    loader: ra_ap_vfs_notify::NotifyHandle,
+    messages: crossbeam_channel::Receiver<ra_ap_vfs::loader::Message>,
+    /// Loaded workspaces, by root, in the order they were added.
+    workspaces: Vec<(std::path::PathBuf, ProjectWorkspace)>,
+    proc_macro_server: Option<ProcMacroClient>,
+    options: Options,
     threads: usize,
-    _proc_macros: Option<ProcMacroClient>,
+    config_version: u32,
 }
 
 impl RaResolver {
     /// Load the Cargo workspace containing `dir`.
     pub fn load(dir: &Path, options: &Options) -> Result<Self> {
-        let cargo = CargoConfig {
+        let mut ra = Self::empty(options);
+        ra.add_workspace(dir)?;
+        Ok(ra)
+    }
+
+    /// A resolver with no workspace yet; see [`Self::add_workspace`].
+    pub fn empty(options: &Options) -> Self {
+        let (sender, messages) = crossbeam_channel::unbounded();
+        let lru_cap = std::env::var("RA_LRU_CAP").ok().and_then(|it| it.parse::<u16>().ok());
+        Self {
+            db: RootDatabase::new(lru_cap),
+            vfs: Vfs::default(),
+            loader: ra_ap_vfs::loader::Handle::spawn(sender),
+            messages,
+            workspaces: Vec::new(),
+            proc_macro_server: None,
+            options: options.clone(),
+            threads: options.threads.max(1),
+            config_version: 0,
+        }
+    }
+
+    /// The roots of the loaded workspaces.
+    pub fn workspaces(&self) -> impl Iterator<Item = &Path> {
+        self.workspaces.iter().map(|(root, _)| root.as_path())
+    }
+
+    /// How many crates the shared graph holds, and how many are named `name` (for checking
+    /// that workspaces share crates rather than duplicate them).
+    pub fn crate_counts(&self, name: &str) -> (usize, usize) {
+        let all = base_db::all_crates(&self.db);
+        let named = all
+            .iter()
+            .filter(|c| c.extra_data(&self.db).display_name.as_ref().is_some_and(|n| n.canonical_name().as_str() == name))
+            .count();
+        (all.len(), named)
+    }
+
+    pub fn has_workspace(&self, root: &Path) -> bool {
+        self.workspaces.iter().any(|(r, _)| r == root)
+    }
+
+    fn cargo_config() -> CargoConfig {
+        CargoConfig {
             sysroot: Some(RustLibSource::Discover),
             all_targets: true,
             // The syntactic scan reads every file, so resolve with every feature on.
             features: CargoFeatures::All,
             set_test: true,
             ..Default::default()
-        };
-        let load = LoadCargoConfig {
-            load_out_dirs_from_check: options.build_scripts,
-            with_proc_macro_server: if options.proc_macros {
-                ProcMacroServerChoice::Sysroot
-            } else {
-                ProcMacroServerChoice::None
-            },
-            prefill_caches: false,
-            num_worker_threads: options.threads,
-            proc_macro_processes: 1,
-        };
-        let (db, vfs, proc_macros) = load_workspace_at(dir, &cargo, &load, &|_| {})?;
-        Ok(Self { db, vfs, threads: options.threads.max(1), _proc_macros: proc_macros })
+        }
+    }
+
+    /// Load (or reload) the Cargo workspace containing `dir` into this database, next to
+    /// the ones already here. Results already computed for crates it shares with them
+    /// (the sysroot, common dependencies) are kept.
+    pub fn add_workspace(&mut self, dir: &Path) -> Result<()> {
+        let cargo = Self::cargo_config();
+        let dir = AbsPathBuf::assert_utf8(std::env::current_dir()?.join(dir));
+        let manifest = ProjectManifest::discover_single(&dir)?;
+        let mut workspace = ProjectWorkspace::load(manifest, &cargo, &|_| {})?;
+        if self.options.build_scripts {
+            let build_scripts = workspace.run_build_scripts(&cargo, &|_| {})?;
+            workspace.set_build_scripts(build_scripts);
+        }
+        if self.options.proc_macros && self.proc_macro_server.is_none() {
+            self.proc_macro_server = workspace
+                .find_sysroot_proc_macro_srv()
+                .and_then(|path| path.ok())
+                .and_then(|path| ProcMacroClient::spawn(&path, &cargo.extra_env, workspace.toolchain.as_ref(), 1).ok());
+        }
+        let root = std::path::PathBuf::from(workspace.workspace_root().as_str());
+        self.workspaces.retain(|(r, _)| *r != root);
+        self.workspaces.push((root, workspace));
+        self.rebuild(&cargo);
+        Ok(())
+    }
+
+    /// Rebuild the crate graph from every workspace, merging identical crates, and load
+    /// their files into the shared VFS.
+    fn rebuild(&mut self, cargo: &CargoConfig) {
+        use ra_ap_vfs::loader::Handle as _;
+        let mut graph = base_db::CrateGraphBuilder::default();
+        let mut paths = base_db::ProcMacroPaths::default();
+        for (_, workspace) in &self.workspaces {
+            let (vfs, loader) = (&mut self.vfs, &mut self.loader);
+            let (crates, mut macros) = workspace.to_crate_graph(
+                &mut |path: &ra_ap_paths::AbsPath| {
+                    let contents = loader.load_sync(path);
+                    let path = VfsPath::from(path.to_path_buf());
+                    vfs.set_file_contents(path.clone(), contents);
+                    vfs.file_id(&path).and_then(|(id, excluded)| (excluded == ra_ap_vfs::FileExcluded::No).then_some(id))
+                },
+                &cargo.extra_env,
+            );
+            // Identical crates (same files, cfg, dependencies) become one.
+            graph.extend(crates, &mut macros);
+            paths.extend(macros);
+        }
+        let server = self.proc_macro_server.as_ref();
+        let proc_macros: ra_ap_hir_expand::proc_macro::ProcMacrosBuilder = paths
+            .into_iter()
+            .map(|(id, path)| {
+                let loaded = path.and_then(|(_, path)| match server {
+                    Some(server) => ra_ap_load_cargo::load_proc_macro(server, &path, &[]),
+                    None => Err(base_db::ProcMacroLoadingError::Disabled),
+                });
+                (id, loaded)
+            })
+            .collect();
+
+        let workspaces: Vec<ProjectWorkspace> = self.workspaces.iter().map(|(_, w)| w.clone()).collect();
+        let folders = ra_ap_load_cargo::ProjectFolders::new(&workspaces, &[], None);
+        self.config_version += 1;
+        self.loader.set_config(ra_ap_vfs::loader::Config { load: folders.load, watch: vec![], version: self.config_version });
+        for message in &self.messages {
+            match message {
+                ra_ap_vfs::loader::Message::Progress { n_done, config_version, .. } => {
+                    if config_version == self.config_version && n_done == ra_ap_vfs::loader::LoadingProgress::Finished {
+                        break;
+                    }
+                }
+                ra_ap_vfs::loader::Message::Loaded { files } | ra_ap_vfs::loader::Message::Changed { files } => {
+                    for (path, contents) in files {
+                        self.vfs.set_file_contents(path.into(), contents);
+                    }
+                }
+            }
+        }
+        let mut change = ra_ap_ide_db::ChangeWithProcMacros::default();
+        self.db.enable_proc_attr_macros();
+        for (_, file) in self.vfs.take_changes() {
+            if let ra_ap_vfs::Change::Create(contents, _) | ra_ap_vfs::Change::Modify(contents, _) = file.change {
+                let text = match contents {
+                    ra_ap_vfs::FileContents::Text { text, .. } => Some(text),
+                    ra_ap_vfs::FileContents::Binary(_) => None,
+                };
+                change.change_file(file.file_id, text);
+            }
+        }
+        change.set_roots(folders.source_root_config.partition(&self.vfs));
+        change.set_crate_graph(graph);
+        change.set_proc_macros(proc_macros);
+        self.db.apply_change(change);
     }
 
     /// Compute, in parallel, what every query will need: the name resolution and impls of
