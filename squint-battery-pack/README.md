@@ -26,12 +26,12 @@ The agent skills (`skills/`) teach an agent to run a modernization pass plan by 
 
 ## What the pack adds
 
-| feature   | crates                     | replaces                       |
-|-----------|----------------------------|--------------------------------|
-| (default) | `anyhow`, `thiserror`      | `error-chain`, `failure`       |
-| `cli`     | `clap` (derive)            | `structopt`, clap 2/3          |
-| `fs`      | `tempfile`, `memmap2`      | `tempdir`, `memmap`            |
-| `random`  | `rand` 0.10                | rand 0.8 / 0.9                 |
+| feature   | crates                | replaces                 |
+| --------- | --------------------- | ------------------------ |
+| (default) | `anyhow`, `thiserror` | `error-chain`, `failure` |
+| `cli`     | `clap` (derive)       | `structopt`, clap 2/3    |
+| `fs`      | `tempfile`, `memmap2` | `tempdir`, `memmap`      |
+| `random`  | `rand` 0.10           | rand 0.8 / 0.9           |
 
 The pack doesn't add `lazy_static`, `once_cell`, `num_cpus`, `byteorder`, or `atty`: std covers those now.
 

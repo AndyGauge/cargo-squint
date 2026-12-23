@@ -17,16 +17,16 @@ This page is the short version: what we found, where it came from, and what to d
 
 Each is a dated git snapshot, the last commit before 31 December of the year.
 
-| Year | Source | Commit |
-|---|---|---|
-| 2015 | [rust-unofficial/awesome-rust](https://github.com/rust-unofficial/awesome-rust) | `16fc3102fb3a232b6bb3e549cc2e0611a13a1622` |
-| 2018 | awesome-rust | `f4c6600f0e8fddd022b304d2bfb23e8941c7edee` |
+| Year | Source                                                                                             | Commit                                     |
+| ---- | -------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| 2015 | [rust-unofficial/awesome-rust](https://github.com/rust-unofficial/awesome-rust)                    | `16fc3102fb3a232b6bb3e549cc2e0611a13a1622` |
+| 2018 | awesome-rust                                                                                       | `f4c6600f0e8fddd022b304d2bfb23e8941c7edee` |
 | 2018 | [rust-lang-nursery/rust-cookbook](https://github.com/rust-lang-nursery/rust-cookbook) `Cargo.toml` | `fad847ef2d0b9e39c013f6ec8fa14cb4224c4133` |
-| 2021 | awesome-rust | `c2a2f591c71b169e7a340aea19bd2444c4289da8` |
-| 2021 | rust-cookbook | `752b035c1ae1646c999b4d7c39c78d67215d5893` |
-| 2024 | awesome-rust | `e9c477451f55968b405587c04cdac03862660489` |
-| 2024 | rust-cookbook | `526cfcb964a07e357127bdc97865938fe8137ba1` |
-| 2024 | [nicoburns/blessed-rs](https://github.com/nicoburns/blessed-rs) `data/crates.json` | `40b7f315d6c5aad2ecf8127095403735def58d9d` |
+| 2021 | awesome-rust                                                                                       | `c2a2f591c71b169e7a340aea19bd2444c4289da8` |
+| 2021 | rust-cookbook                                                                                      | `752b035c1ae1646c999b4d7c39c78d67215d5893` |
+| 2024 | awesome-rust                                                                                       | `e9c477451f55968b405587c04cdac03862660489` |
+| 2024 | rust-cookbook                                                                                      | `526cfcb964a07e357127bdc97865938fe8137ba1` |
+| 2024 | [nicoburns/blessed-rs](https://github.com/nicoburns/blessed-rs) `data/crates.json`                 | `40b7f315d6c5aad2ecf8127095403735def58d9d` |
 
 The cookbook's first commit is 2017-02 and blessed.rs's is 2022-03, so those two do not exist for earlier years. 2015 is awesome-rust only, and 2021 has no blessed.rs.
 The lists are therefore different instruments in different years.
@@ -52,14 +52,14 @@ The ecosystem verdicts below (unmaintained, archived) are that file's, not indep
 
 ### 2. Hit rates
 
-| | 2015 | 2018 | 2021 | 2024 |
-|---|---|---|---|---|
-| completed runs | 28 of 30 | 30 of 30 | 29 of 30 | 29 of 30 |
-| repos with ≥1 finding | 25 | 26 | 29 | 29 |
-| findings | 2,484 | 2,750 | 3,938 | 8,145 |
-| per kLOC | 16.9 | 14.8 | 11.4 | 6.8 |
-| carry an automatic fix | 88% | 76% | 79% | 56% |
-| `warn` or `deny` | 223 | 282 | 974 | 1,369 |
+|                        | 2015     | 2018     | 2021     | 2024     |
+| ---------------------- | -------- | -------- | -------- | -------- |
+| completed runs         | 28 of 30 | 30 of 30 | 29 of 30 | 29 of 30 |
+| repos with ≥1 finding  | 25       | 26       | 29       | 29       |
+| findings               | 2,484    | 2,750    | 3,938    | 8,145    |
+| per kLOC               | 16.9     | 14.8     | 11.4     | 6.8      |
+| carry an automatic fix | 88%      | 76%      | 79%      | 56%      |
+| `warn` or `deny`       | 223      | 282      | 974      | 1,369    |
 
 - Each era has a signature. `try!` was 699 findings in 17 of 28 repos in 2015 and 4 in 2024. `inline-format-args` grows from 741 to 3,074.
 - Pre-1.50 idioms outlive their era: field-init shorthand (1.17) appears in 20, 15, 16 and 8 repos across the four years.
@@ -67,14 +67,14 @@ The ecosystem verdicts below (unmaintained, archived) are that file's, not indep
 
 ### 3. Detection failures
 
-| Failure | Size | Cause |
-|---|---|---|
-| Run failed | 4 of 120 | `cargo metadata` cannot load an old manifest, or a broken workspace member |
-| File not parsed | 82 files, 27 repos; 9.5% / 10.9% / 0.9% / <0.1% of lines per year | bare `Fn(…)` trait objects (36), pre-1.0 syntax (13), anonymous trait parameters (~10), `crate` visibility (7), `await` as an identifier (6), other (10) |
-| Crate never analyzed | 16.0% / 7.6% / 1.0% / 4.8% of lines per year | nested crate not a workspace member; skipped without a message (now warned) |
-| Rule silent by design | 1,810 occurrences | `extern crate` and `#[macro_use]` rules need edition ≥ 2018 |
-| Deprecated method overridden | 32 occurrences | `std/error-description` matches calls, not `fn description` definitions |
-| Inside macro bodies | 29 occurrences, plus some of the unchecked remainder | `macro_rules!` and `cfg_if!` bodies are not scanned |
+| Failure                      | Size                                                              | Cause                                                                                                                                                    |
+| ---------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Run failed                   | 4 of 120                                                          | `cargo metadata` cannot load an old manifest, or a broken workspace member                                                                               |
+| File not parsed              | 82 files, 27 repos; 9.5% / 10.9% / 0.9% / <0.1% of lines per year | bare `Fn(…)` trait objects (36), pre-1.0 syntax (13), anonymous trait parameters (~10), `crate` visibility (7), `await` as an identifier (6), other (10) |
+| Crate never analyzed         | 16.0% / 7.6% / 1.0% / 4.8% of lines per year                      | nested crate not a workspace member; skipped without a message (now warned)                                                                              |
+| Rule silent by design        | 1,810 occurrences                                                 | `extern crate` and `#[macro_use]` rules need edition ≥ 2018                                                                                              |
+| Deprecated method overridden | 32 occurrences                                                    | `std/error-description` matches calls, not `fn description` definitions                                                                                  |
+| Inside macro bodies          | 29 occurrences, plus some of the unchecked remainder              | `macro_rules!` and `cfg_if!` bodies are not scanned                                                                                                      |
 
 ### 4. Precision
 
@@ -119,4 +119,3 @@ A parser swap does not help: `syn` 2 and `syn` 3 both reject all 82 files. Inste
 Re-running the same 120 projects: skipped files went from **82 to 1**. The one left is rust-sdl `src/sdl/start.rs`, whose own brackets do not balance (`#[cfg(any(...)]`), so there is nothing to repair.
 Per year: 2015 27 to 0, 2018 43 to 0, 2021 9 to 1, 2024 3 to 0. Finding counts also went up, but that run includes the rules added since the study (issues #5 and #6), so they are not a clean measure of the repair.
 Repaired files report positions in the original source and carry no autofix.
-

@@ -14,11 +14,11 @@ Run on 2026-11-09 with `cargo-squint` at the `feature/cargo-squint-lsp` branch p
 
 **Recommendations.** Dated git snapshots (last commit before 31 Dec of the year) of:
 
-| Source | 2015 | 2018 | 2021 | 2024 | What was extracted |
-|---|---|---|---|---|---|
-| [awesome-rust](https://github.com/rust-unofficial/awesome-rust) | yes | yes | yes | yes | every GitHub link, with its section |
-| [rust-cookbook](https://github.com/rust-lang-nursery/rust-cookbook) | not yet created (first commit 2017-02) | yes | yes | yes | the crates in its `Cargo.toml` |
-| [blessed.rs](https://github.com/nicoburns/blessed-rs) | not yet created (first commit 2022-03) | not yet | not yet | yes | every recommended crate in `data/crates.json` |
+| Source                                                              | 2015                                   | 2018    | 2021    | 2024 | What was extracted                            |
+| ------------------------------------------------------------------- | -------------------------------------- | ------- | ------- | ---- | --------------------------------------------- |
+| [awesome-rust](https://github.com/rust-unofficial/awesome-rust)     | yes                                    | yes     | yes     | yes  | every GitHub link, with its section           |
+| [rust-cookbook](https://github.com/rust-lang-nursery/rust-cookbook) | not yet created (first commit 2017-02) | yes     | yes     | yes  | the crates in its `Cargo.toml`                |
+| [blessed.rs](https://github.com/nicoburns/blessed-rs)               | not yet created (first commit 2022-03) | not yet | not yet | yes  | every recommended crate in `data/crates.json` |
 
 So 2015 is awesome-rust only; 2021 has no blessed.rs. The "recommendation" is therefore a different instrument in
 each year. That is a limit on how far the years can be compared.
@@ -38,14 +38,14 @@ did not report was classified by cause.
 
 ## 1. The recommendations
 
-| | 2015 | 2018 | 2021 | 2024 |
-|---|---|---|---|---|
-| awesome-rust entries (Libraries section) | 152 | 367 | 458 | 601 |
-| awesome-rust entries, all sections | 196 | 630 | 799 | 1142 |
-| rust-cookbook crates | n/a | 45 | 52 | 52 |
-| blessed.rs crates | n/a | n/a | n/a | 193 |
+|                                          | 2015 | 2018 | 2021 | 2024 |
+| ---------------------------------------- | ---- | ---- | ---- | ---- |
+| awesome-rust entries (Libraries section) | 152  | 367  | 458  | 601  |
+| awesome-rust entries, all sections       | 196  | 630  | 799  | 1142 |
+| rust-cookbook crates                     | n/a  | 45   | 52   | 52   |
+| blessed.rs crates                        | n/a  | n/a  | n/a  | 193  |
 
-What the cookbook swapped (the clearest signal of *changing* advice):
+What the cookbook swapped (the clearest signal of _changing_ advice):
 
 - 2018 → 2021: dropped `tempdir`; added `tempfile`, `tokio`, `crossbeam-channel`, `percent-encoding`, `rand_distr`, `nalgebra`, `approx`, `unicode-segmentation`.
 - 2021 → 2024: dropped `error-chain`; added `thiserror`.
@@ -53,12 +53,12 @@ What the cookbook swapped (the clearest signal of *changing* advice):
 **How much of this does the tool know?** Matching each year's crate names against the ecosystem data and the hand-written rules
 (any rule with that `crate`, or a path rule rooted at it):
 
-| List | Crates | Flagged today |
-|---|---|---|
-| cookbook 2018 | 45 | 14 (31%) |
-| cookbook 2021 | 52 | 14 (27%) |
-| cookbook 2024 | 52 | 14 (27%) |
-| blessed.rs 2024 | 193 | 17 (9%) |
+| List                                             | Crates                | Flagged today                        |
+| ------------------------------------------------ | --------------------- | ------------------------------------ |
+| cookbook 2018                                    | 45                    | 14 (31%)                             |
+| cookbook 2021                                    | 52                    | 14 (27%)                             |
+| cookbook 2024                                    | 52                    | 14 (27%)                             |
+| blessed.rs 2024                                  | 193                   | 17 (9%)                              |
 | awesome-rust libraries 2015 / 2018 / 2021 / 2024 | 152 / 367 / 458 / 601 | 8 / 20 / 22 / 20 (name match, crude) |
 
 The same 14 cookbook crates are flagged in all three years: `ansi_term`, `base64`, `bitflags`, `byteorder`, `chrono`, `clap`, `lazy_static`, `memmap`,
@@ -68,29 +68,29 @@ are a version-gated upgrade plan, not a recommendation to abandon the crate.
 
 ## 2. Hit rates on the code
 
-| | 2015 | 2018 | 2021 | 2024 |
-|---|---|---|---|---|
-| runs / completed | 30 / 28 | 30 / 30 | 30 / 29 | 30 / 29 |
-| scanned kLOC | 146.9 | 186.2 | 345.3 | 1204.7 |
+|                                                     | 2015     | 2018     | 2021      | 2024      |
+| --------------------------------------------------- | -------- | -------- | --------- | --------- |
+| runs / completed                                    | 30 / 28  | 30 / 30  | 30 / 29   | 30 / 29   |
+| scanned kLOC                                        | 146.9    | 186.2    | 345.3     | 1204.7    |
 | repos with ≥1 finding (excluding the edition nudge) | 25 (89%) | 26 (87%) | 29 (100%) | 29 (100%) |
-| findings | 2,484 | 2,750 | 3,938 | 8,145 |
-| findings per kLOC | 16.9 | 14.8 | 11.4 | 6.8 |
-| mechanical (carries a fix) | 88% | 76% | 79% | 56% |
-| `warn` or `deny` | 223 | 282 | 974 | 1,369 |
-| repos with a `walk/*` hit | 22 | 24 | 26 | 25 |
-| repos with a `std`, `upgrade` or `deprecated` hit | 18 | 23 | 27 | 27 |
-| mean seconds per repo | 0.2 | 0.2 | 0.3 | 0.9 |
+| findings                                            | 2,484    | 2,750    | 3,938     | 8,145     |
+| findings per kLOC                                   | 16.9     | 14.8     | 11.4      | 6.8       |
+| mechanical (carries a fix)                          | 88%      | 76%      | 79%       | 56%       |
+| `warn` or `deny`                                    | 223      | 282      | 974       | 1,369     |
+| repos with a `walk/*` hit                           | 22       | 24       | 26        | 25        |
+| repos with a `std`, `upgrade` or `deprecated` hit   | 18       | 23       | 27        | 27        |
+| mean seconds per repo                               | 0.2      | 0.2      | 0.3       | 0.9       |
 
 Share of findings by rule pack (edition nudge excluded):
 
-| Pack | 2015 | 2018 | 2021 | 2024 |
-|---|---|---|---|---|
-| `rusty` (opinions) | 36% | 42% | 49% | 49% |
-| `walk` (pre-1.50 idioms) | 24% | 41% | 16% | 15% |
-| `std` | 37% | 8% | 16% | 12% |
-| `ecosystem` | 1% | 4% | 3% | 14% |
-| `edition` | 0% | 2% | 3% | 5% |
-| `rand` | 2% | 1% | 10% | 4% |
+| Pack                     | 2015 | 2018 | 2021 | 2024 |
+| ------------------------ | ---- | ---- | ---- | ---- |
+| `rusty` (opinions)       | 36%  | 42%  | 49%  | 49%  |
+| `walk` (pre-1.50 idioms) | 24%  | 41%  | 16%  | 15%  |
+| `std`                    | 37%  | 8%   | 16%  | 12%  |
+| `ecosystem`              | 1%   | 4%   | 3%   | 14%  |
+| `edition`                | 0%   | 2%   | 3%   | 5%   |
+| `rand`                   | 2%   | 1%   | 10%  | 4%   |
 
 How to read the table:
 
@@ -124,14 +124,14 @@ broken member manifest (`prost` 2021: `tests/single-include`; `cita` 2024: `cita
 A file that fails to parse is skipped with a one-line warning. Share of scanned LOC lost: 9.5% (2015), 10.9% (2018), 0.9% (2021), <0.1% (2024).
 By cause (first error line of each file, classified by hand-written patterns):
 
-| Files | Cause |
-|---|---|
-| 36 | bare `Fn`/`FnMut`/`FnOnce`/`FnBox` trait objects (`Box<Fn(i32)>`, `&mut FnMut(..)`) |
-| 13 | pre-1.0 syntax (`proc()`, `box x`, `[T, ..N]`, `\|uint\| -> T`, `use x::{mod}`) |
-| ~10 | anonymous trait-method parameters (`fn f(&self, &T)`), valid in edition 2015 only |
-| 7 | nightly `crate` visibility (`crate struct …`) |
-| 6 | `await` as an identifier (pre-2018) |
-| 10 | other (`as i32 << 24`, `extern crate "x" as y`, `#[deriving]`, `#[cfg(any(…))]` in odd position) |
+| Files | Cause                                                                                            |
+| ----- | ------------------------------------------------------------------------------------------------ |
+| 36    | bare `Fn`/`FnMut`/`FnOnce`/`FnBox` trait objects (`Box<Fn(i32)>`, `&mut FnMut(..)`)              |
+| 13    | pre-1.0 syntax (`proc()`, `box x`, `[T, ..N]`, `\|uint\| -> T`, `use x::{mod}`)                  |
+| ~10   | anonymous trait-method parameters (`fn f(&self, &T)`), valid in edition 2015 only                |
+| 7     | nightly `crate` visibility (`crate struct …`)                                                    |
+| 6     | `await` as an identifier (pre-2018)                                                              |
+| 10    | other (`as i32 << 24`, `extern crate "x" as y`, `#[deriving]`, `#[cfg(any(…))]` in odd position) |
 
 About 52 of the 82 are syntax that rustc accepted in edition 2015 or 2018, so **the oldest code the walk is meant for is the code the parser rejects**. Whether `syn` 2
 parses these was not tested. A token-level fallback for skipped files would be another way to still catch `try!`, `trim_left` and similar.
@@ -140,10 +140,10 @@ parses these was not tested. A token-level fallback for skipped files would be a
 
 `cargo metadata --no-deps` lists workspace members only, and `source_files` skips any directory with its own `Cargo.toml`. A crate that is nested but not a member was skipped **silently**.
 
-| | 2015 | 2018 | 2021 | 2024 |
-|---|---|---|---|---|
-| LOC in non-member crates | 16.0% | 7.6% | 1.0% | 4.8% |
-| repos affected | 10 of 28 | 7 of 30 | 6 of 29 | 10 of 29 |
+|                          | 2015     | 2018    | 2021    | 2024     |
+| ------------------------ | -------- | ------- | ------- | -------- |
+| LOC in non-member crates | 16.0%    | 7.6%    | 1.0%    | 4.8%     |
+| repos affected           | 10 of 28 | 7 of 30 | 6 of 29 | 10 of 29 |
 
 Worst cases: `ozkriff/zoc` (99.7% of its code), `arcnmx/nue` (99%), `libpnet` (87%), `gtk-rs/gtk` (40%).
 
@@ -151,15 +151,15 @@ Worst cases: `ozkriff/zoc` (99.7% of its code), `arcnmx/nue` (99%), `libpnet` (8
 
 Every occurrence the tool did not report, by cause (2,741 occurrences, 15 idioms):
 
-| Occurrences | Cause | Verdict |
-|---|---|---|
-| 1,810 | `extern crate` / `#[macro_use]` in a crate on edition 2015 | by design (rule needs ≥ 2018) |
-| 728 | in a crate that is not a workspace member | tool gap (3c) |
-| 119 | file skipped by the parser | tool gap (3b) |
-| 29 | inside a `macro_rules!` body | known limit (macro bodies are not scanned) |
-| 55 | unexplained by the above | see below |
+| Occurrences | Cause                                                      | Verdict                                    |
+| ----------- | ---------------------------------------------------------- | ------------------------------------------ |
+| 1,810       | `extern crate` / `#[macro_use]` in a crate on edition 2015 | by design (rule needs ≥ 2018)              |
+| 728         | in a crate that is not a workspace member                  | tool gap (3c)                              |
+| 119         | file skipped by the parser                                 | tool gap (3b)                              |
+| 29          | inside a `macro_rules!` body                               | known limit (macro bodies are not scanned) |
+| 55          | unexplained by the above                                   | see below                                  |
 
-Of the 55: 32 are `fn description(&self)` **definitions** inside `impl Error` blocks. `std/error-description` only matches *calls* of `.description()`/`.cause()`, so an
+Of the 55: 32 are `fn description(&self)` **definitions** inside `impl Error` blocks. `std/error-description` only matches _calls_ of `.description()`/`.cause()`, so an
 implementation that overrides the deprecated method goes unreported. I looked at four of the remaining 23 and all were in places the tool does not scan: a paren-delimited `macro_rules!` (nom), a `cfg_if!` block (rav1e),
 and an `extern crate` inside a string literal (rls tests). The other 19 were not checked individually.
 
@@ -175,11 +175,11 @@ The full table is in `docs/research/data/analysis.json`.
 
 ## What changed because of this study
 
-| Change | Where |
-|---|---|
-| Warn when nested crates are not workspace members and so are not analyzed | `scan::unanalyzed_crates`, `main.rs`; test `warns_about_nested_crates_that_are_not_workspace_members` |
-| Skip `walk` rewrites whose moved expression contains `?`, `try!`, `return`, `break` or `continue` | `legacy.rs` `escapes()` |
-| Edition steps: `walk/edition-2018` (from 2015) and `walk/edition-2021` (from 2018) | `rules/walk.toml` |
+| Change                                                                                            | Where                                                                                                 |
+| ------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Warn when nested crates are not workspace members and so are not analyzed                         | `scan::unanalyzed_crates`, `main.rs`; test `warns_about_nested_crates_that_are_not_workspace_members` |
+| Skip `walk` rewrites whose moved expression contains `?`, `try!`, `return`, `break` or `continue` | `legacy.rs` `escapes()`                                                                               |
+| Edition steps: `walk/edition-2018` (from 2015) and `walk/edition-2021` (from 2018)                | `rules/walk.toml`                                                                                     |
 
 ## Open items
 

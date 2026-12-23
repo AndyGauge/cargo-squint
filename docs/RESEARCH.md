@@ -90,61 +90,62 @@ Rules that track a completed migration fall to zero. What remains in 2026 is rea
 `io::Error::new(ErrorKind::Other, ..)` in ripgrep, `strip_prefix(..).unwrap_or(..)` (13, candidates
 for beta `trim_prefix`), and `Err(_) => return …` matches that read better as let-else.
 
-| rule | 2019 | 2026 |
-|---|---:|---:|
-| `rusty/inline-format-args` | 449 | 157 |
-| `rusty/let-else` | 43 | 63 |
-| `edition/extern-crate` | 37 | 15 |
-| `std/atty` | 25 | 0 |
-| `rusty/io-error-other` | 22 | 22 |
-| `edition/2024` | 20 | 4 |
-| `std/mem-prelude` | 19 | 22 |
-| `edition/macro-use` | 19 | 14 |
-| `rusty/matches-macro` | 19 | 10 |
-| `upgrade/clap-app` | 17 | 0 |
-| `rusty/is-some-and` | 16 | 18 |
-| `std/lazy_static` | 15 | 0 |
-| `rusty/derive-default-enum` | 12 | 3 |
-| `std/error-description` | 12 | 0 |
-| `std/legacy-numeric-consts` | 9 | 0 |
-| `upgrade/clap-4` | 7 | 0 |
-| `std/lazy_static-dep` | 7 | 0 |
-| `edition/env-set-var` | 6 | 14 |
-| `rusty/max-value-fn` | 5 | 0 |
-| `std/atty-dep` | 5 | 0 |
-| `rusty/non-exhaustive` | 4 | 0 |
-| `deprecated/tempdir-path` | 4 | 0 |
-| `rusty/is-none-or` | 3 | 4 |
-| `deprecated/serde_yaml` | 3 | 4 |
-| `upgrade/base64-engine` | 3 | 0 |
-| `rusty/black-box` | 3 | 0 |
-| `deprecated/ansi_term` | 3 | 0 |
-| `rusty/trim-prefix` | 2 | 13 |
-| `std/num_cpus` | 2 | 7 |
-| `rusty/filetime` | 2 | 2 |
-| `std/num_cpus-dep` | 2 | 1 |
-| `upgrade/bitflags-2` | 2 | 0 |
-| `deprecated/tempdir` | 2 | 0 |
-| `upgrade/base64-dep` | 2 | 0 |
-| `rusty/bool-ok-or` | 1 | 6 |
-| `rusty/lossy-owned` | 1 | 4 |
-| `rusty/split-once` | 1 | 1 |
-| `rusty/trim_right` | 1 | 1 |
-| `deprecated/error-chain-macro` | 1 | 0 |
-| `rusty/mem-take` | 1 | 0 |
-| `rusty/bool-toggle` | 1 | 0 |
-| `deprecated/error-chain` | 1 | 0 |
-| `deprecated/dotenv` | 1 | 0 |
-| `deprecated/memmap` | 1 | 0 |
-| `std/once_cell-sync-lazy` | 0 | 51 |
-| `rusty/let-chains` | 0 | 23 |
-| `rusty/prelude-2021` | 0 | 7 |
-| `std/once_cell-unsync-oncecell` | 0 | 6 |
-| `rusty/vec-from-fn` | 0 | 5 |
-| `std/once_cell-dep` | 0 | 3 |
-| **total** | 811 | 480 |
+| rule                            | 2019 | 2026 |
+| ------------------------------- | ---: | ---: |
+| `rusty/inline-format-args`      |  449 |  157 |
+| `rusty/let-else`                |   43 |   63 |
+| `edition/extern-crate`          |   37 |   15 |
+| `std/atty`                      |   25 |    0 |
+| `rusty/io-error-other`          |   22 |   22 |
+| `edition/2024`                  |   20 |    4 |
+| `std/mem-prelude`               |   19 |   22 |
+| `edition/macro-use`             |   19 |   14 |
+| `rusty/matches-macro`           |   19 |   10 |
+| `upgrade/clap-app`              |   17 |    0 |
+| `rusty/is-some-and`             |   16 |   18 |
+| `std/lazy_static`               |   15 |    0 |
+| `rusty/derive-default-enum`     |   12 |    3 |
+| `std/error-description`         |   12 |    0 |
+| `std/legacy-numeric-consts`     |    9 |    0 |
+| `upgrade/clap-4`                |    7 |    0 |
+| `std/lazy_static-dep`           |    7 |    0 |
+| `edition/env-set-var`           |    6 |   14 |
+| `rusty/max-value-fn`            |    5 |    0 |
+| `std/atty-dep`                  |    5 |    0 |
+| `rusty/non-exhaustive`          |    4 |    0 |
+| `deprecated/tempdir-path`       |    4 |    0 |
+| `rusty/is-none-or`              |    3 |    4 |
+| `deprecated/serde_yaml`         |    3 |    4 |
+| `upgrade/base64-engine`         |    3 |    0 |
+| `rusty/black-box`               |    3 |    0 |
+| `deprecated/ansi_term`          |    3 |    0 |
+| `rusty/trim-prefix`             |    2 |   13 |
+| `std/num_cpus`                  |    2 |    7 |
+| `rusty/filetime`                |    2 |    2 |
+| `std/num_cpus-dep`              |    2 |    1 |
+| `upgrade/bitflags-2`            |    2 |    0 |
+| `deprecated/tempdir`            |    2 |    0 |
+| `upgrade/base64-dep`            |    2 |    0 |
+| `rusty/bool-ok-or`              |    1 |    6 |
+| `rusty/lossy-owned`             |    1 |    4 |
+| `rusty/split-once`              |    1 |    1 |
+| `rusty/trim_right`              |    1 |    1 |
+| `deprecated/error-chain-macro`  |    1 |    0 |
+| `rusty/mem-take`                |    1 |    0 |
+| `rusty/bool-toggle`             |    1 |    0 |
+| `deprecated/error-chain`        |    1 |    0 |
+| `deprecated/dotenv`             |    1 |    0 |
+| `deprecated/memmap`             |    1 |    0 |
+| `std/once_cell-sync-lazy`       |    0 |   51 |
+| `rusty/let-chains`              |    0 |   23 |
+| `rusty/prelude-2021`            |    0 |    7 |
+| `std/once_cell-unsync-oncecell` |    0 |    6 |
+| `rusty/vec-from-fn`             |    0 |    5 |
+| `std/once_cell-dep`             |    0 |    3 |
+| **total**                       |  811 |  480 |
 
 False positives found during the runs, and fixed:
+
 - let-else flagged `Err(e) => return Err(e.into())`. The `else` of a let-else can't use `e`, so the
   diverging arm must now bind nothing.
 - `None` parses as an identifier pattern in syn, so uppercase identifiers are treated as variants.
@@ -153,6 +154,6 @@ False positives found during the runs, and fixed:
 ## Notes for the cookbook
 
 `src/hardware/processor/cpu-count.md` keeps `num_cpus` on purpose (for `get_physical`).
-Two recipes still *call* `crossbeam::scope`, although #754 moved `crossbeam-spawn.md` to
+Two recipes still _call_ `crossbeam::scope`, although #754 moved `crossbeam-spawn.md` to
 `std::thread::scope`: `src/concurrency/thread/crossbeam-spsc.md:19` and
 `src/concurrency/thread/crossbeam-complex.md:38` (they can keep `crossbeam_channel` for the channels).
