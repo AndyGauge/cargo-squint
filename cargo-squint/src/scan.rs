@@ -446,8 +446,11 @@ pub fn unanalyzed_crates(packages: &[Package], excluded: &[PathBuf]) -> Vec<Path
     out
 }
 
+/// The package's `.rs` files, in path order (findings come out in a stable order on every
+/// filesystem).
 fn source_files(root: &Path) -> Vec<PathBuf> {
     walkdir::WalkDir::new(root)
+        .sort_by_file_name()
         .into_iter()
         .filter_entry(|e| {
             let name = e.file_name().to_string_lossy();

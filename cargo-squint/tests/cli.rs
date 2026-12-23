@@ -506,6 +506,8 @@ fn project_rules_name_symbols_arguments_and_attribute_values_and_cascade() {
     assert_eq!(
         found,
         [
+            // legacy/.squint redefines the id below it; vendored/ is `root = true`.
+            want("shop/fetch", "src/legacy/mod.rs", 4, "Legacy code: migrate off `Backend::fetch` by Q3."),
             // Only the `Relaxed` store: not `SeqCst`, not a variable that can't be judged by name.
             want("shop/seqcst", "src/lib.rs", 11, "`READY` is read across threads: store it with `SeqCst`."),
             // Not `Cache::fetch` in cache.rs, which never names the trait.
@@ -513,8 +515,6 @@ fn project_rules_name_symbols_arguments_and_attribute_values_and_cascade() {
             want("shop/camel", "src/lib.rs", 18, "API types are camelCase."),
             // The crate's .squint replaces the built-in rule of the same id.
             want("rusty/trim_left", "src/lib.rs", 25, "Shop style: `trim_start`."),
-            // legacy/.squint redefines the id below it; vendored/ is `root = true`.
-            want("shop/fetch", "src/legacy/mod.rs", 4, "Legacy code: migrate off `Backend::fetch` by Q3."),
         ]
     );
     let fixes: Vec<(String, String)> = v["packages"][0]["findings"]
