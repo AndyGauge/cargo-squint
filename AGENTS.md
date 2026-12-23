@@ -104,6 +104,7 @@ cargo run -p modernize-ecosystem
 ## Key architecture facts
 
 ### Rules are data, not code
+
 Built-in rule packs live in `cargo-squint/rules/*.toml`. Each rule has: `id`, `kind`, `category`, `message`, `level`, `plan`, `crate`/`version`, `paths`/`names`, `since_rust`, `owner` (method rules: `crate::Type`/`crate::Trait` that defines the method, checked by a type-aware resolver), `symbol` (symbol rules: `crate::module::Type::method`, `crate::` for the current package), `argument`/`values`/`prefer` (a call's argument index or an attribute's key, the values to flag, the one to use), and optional auto-fix fields (`rename`, `replace_with`, `replace_call`, `drop_prefix`, `remove_use`, `fix` = safe/dangerous). Project rules can go in a `.squint` file (cascades like `.editorconfig`) or be passed with `--rules FILE`.
 
 Rule `kind` values: `path`, `method`, `symbol`, `macro`, `attribute`, `extern-crate`, `dependency`, `edition`, `pattern`, `feature-gate`, `ecosystem`.
@@ -113,16 +114,19 @@ Rule paths (`owner`, `symbol`, `values`, `prefer`) match by crate (`std`/`core`/
 `kind = "pattern"` rules name a built-in structural detector from `PATTERNS` in `src/scan.rs` (e.g. `let-else`, `inline-format-args`, `is-some-and`, `mem-take`). Detectors are Rust code in the `Scanner` visitor (`scan.rs`) plus rewrites in `rewrite.rs`.
 
 ### Levels and defaults
+
 - `deny`/`warn`: worth acting on. Upgrades, std, deprecated, edition default to `warn`.
 - `suggest`: opinion. Idiom and rusty default to `suggest`.
 - `off`: disabled.
 - CI: `cargo squint --fail-on warn --min-level warn` keeps opinions out of the gate.
 
 ### Fix safety
+
 - `safe` fixes (behavior-preserving) are applied by `--fix`.
 - `dangerous` fixes (version bumps, std replacements, API migrations, anything needing newer Rust) need `--dangerous`, which runs `cargo check` afterwards and reverts files that no longer compile.
 
 ### `.squint` config files
+
 A `.squint` in any folder configures that folder and below (cascades, deeper wins). Example:
 
 ```toml
@@ -138,6 +142,7 @@ Project rules (`[[rule]]` tables) can also be defined in a `.squint` file. They 
 ## Common agent tasks and how to approach them
 
 ### Adding a new rule
+
 1. Pick a `kind` (`path`, `method`, `pattern`, etc.) and an `id` like `crate/thing`.
 2. Add the rule to the appropriate `cargo-squint/rules/*.toml` pack, or to a `.squint` file for project-scoped rules.
 3. For `pattern` kinds, add the detector name to `PATTERNS` in `src/scan.rs` and implement it in the `Scanner` visitor; add the rewrite in `src/rewrite.rs`.
@@ -148,11 +153,13 @@ Project rules (`[[rule]]` tables) can also be defined in a `.squint` file. They 
 See `squint-battery-pack/skills/writing-squint-rules/SKILL.md` for the full skill.
 
 ### Adding a recipe to the docs site
+
 1. Add `site/content/recipes/<slug>.md` with front matter (`title`, `description`, `date`, `weight`, `[taxonomies] topics`).
 2. Label each file block on its first line (`# src/legacy/.squint`, `// src/lib.rs`) and add a `# findings` block (`FILE:LINE LEVEL RULE  OLD → NEW`); line numbers count the label line as line 1.
 3. `cargo test -p cargo-squint-ra --test recipes` must pass; `python3 site/sync.py && (cd site && zola build)` must build.
 
 ### Running a modernization pass on an external crate
+
 1. `cargo squint --format json > modernize.json` to survey.
 2. Work one plan at a time: std replacements and unmaintained crates first, then dependency upgrades, then the edition.
 3. `cargo squint --only "<plan>" --diff --dangerous` to preview, then `--fix` or `--dangerous`.
@@ -162,6 +169,7 @@ See `squint-battery-pack/skills/writing-squint-rules/SKILL.md` for the full skil
 See `squint-battery-pack/skills/modernize-crate/SKILL.md` for the full skill.
 
 ### Adding a new structural pattern detector
+
 1. Add the name to `PATTERNS` in `src/scan.rs`.
 2. Implement detection in the `Scanner` visitor (same file) — match syntax, not types.
 3. Add the rewrite in `src/rewrite.rs` (span-based, preserves comments inside rewritten expressions).
@@ -174,6 +182,7 @@ See `squint-battery-pack/skills/modernize-crate/SKILL.md` for the full skill.
 - **No type information by default**: method and symbol rules match by name, gated by imports and version. `cargo squint --typed` (or the LSP) checks them against real types through `cargo-squint-ra`; pattern detectors stay syntactic — they can't tell `Option::map_or` from another type's `map_or`, which is why they're opinions.
 - **No glob-import resolution**: paths are resolved through explicit `use` imports only.
 - **Macro bodies**: only expression-list or statement macros are scanned (e.g. `println!`, `vec!`, `assert!`). Bodies like `lazy_static! { static ref … }` aren't scanned.
+- **Markdown is formatted with dprint** (`dprint.json`): run `dprint fmt` after editing docs; CI checks it. `site/content` is excluded (recipe line numbers, generated docs).
 - **`--fix` refuses a dirty working tree** unless `--allow-dirty` (or `--allow-no-vcs` outside git).
 - **`--dangerous` reverts files** that don't compile after `cargo check`; read the "Reverted" line for files needing hand migration.
 - **A finding with a non-null `fix` is mechanical.** A finding with only `suggestion`/`message` needs judgment.

@@ -31,15 +31,15 @@ Add your own in a `.squint` file (scoped to its folder) or with `--rules FILE`. 
   - every version yanked
   - the GitHub repository archived, gone, or moved
   - an unpatched vulnerability
-  - `at-risk`: no release in 3 years, no commits in 2, *and* unmet demand (an open "is this maintained?" issue or 15+ open issues). Quiet alone doesn't count; plenty of finished crates never need a release.
+  - `at-risk`: no release in 3 years, no commits in 2, _and_ unmet demand (an open "is this maintained?" issue or 15+ open issues). Quiet alone doesn't count; plenty of finished crates never need a release.
 - **Successors, scored on evidence**:
   - named in the advisory (+3) or recommended in its text (+2)
   - a GitHub fork of the original that publishes a crate (+2)
   - a description like "maintained fork of …" (+2)
   - a release in the last 18 months (+1)
   - 20% or more of recent downloads between the two (+1)
-  
-  The top successor is *recommended* only if the advisory endorses it or its score is 5+. Otherwise successors are listed as candidates.
+
+  The top successor is _recommended_ only if the advisory endorses it or its score is 5+. Otherwise successors are listed as candidates.
 - **The latest version**, for "a newer major version exists" suggestions.
 
 `cargo squint` reads this data offline. It uses the built-in snapshot, or a fresher file via `--ecosystem FILE` / `CARGO_SQUINT_ECOSYSTEM`. It reports direct dependencies with a status (`ecosystem/unmaintained`, `archived`, `deprecated`, `yanked` (deny), `vulnerable`, `at-risk` (suggest)), majors behind (`ecosystem/outdated`, suggest), and hard problems in **transitive** dependencies, with the chain from `Cargo.lock` (e.g. `syntect 3.3.0 → yaml-rust 0.4.3`). Crates with a hand-written rule (rand, ring, lazy_static, …) are skipped there, because that advice is more specific.
@@ -53,12 +53,13 @@ Add your own in a `.squint` file (scoped to its folder) or with `--rules FILE`. 
 
 ## Rewrites in detail
 
-| | applied by | examples |
-|---|---|---|
-| **safe** | `--fix` | inline format args, let-else, `matches!`, `mem::take`, `io::Error::other`, `as_deref`, `u32::max_value()` / `std::u32::MAX` → `u32::MAX`, `#[derive(Default)]` + `#[default]`, `trim_left` → `trim_start`, `try!` → `?`, removing stable `#![feature]` gates, `extern crate`, and imports the prelude now covers |
+|               | applied by    | examples                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **safe**      | `--fix`       | inline format args, let-else, `matches!`, `mem::take`, `io::Error::other`, `as_deref`, `u32::max_value()` / `std::u32::MAX` → `u32::MAX`, `#[derive(Default)]` + `#[default]`, `trim_left` → `trim_start`, `try!` → `?`, removing stable `#![feature]` gates, `extern crate`, and imports the prelude now covers                                                                                                                                                                    |
 | **dangerous** | `--dangerous` | version bumps and the API migrations that go with them (rand 0.8 → 0.10, ring, tokio, clap), `lazy_static!` → `LazyLock`, `once_cell` → std, `num_cpus::get()` → `available_parallelism()`, `crossbeam::scope` → `std::thread::scope`, `is_some_and` / `is_none_or` (syntax can't tell `Option` from `Result`), let chains, `bool::ok_or`, `LocalKey::update`, `#[non_exhaustive]` (an API change for your users), and any rewrite that needs a newer Rust than your `rust-version` |
 
 Rewriting follows `cargo fix`:
+
 - It refuses a dirty working tree unless you pass `--allow-dirty` (or `--allow-no-vcs` outside git).
 - It applies fixes in passes, since one rewrite can expose another. Each fix is atomic, and fixes that overlap wait for the next pass.
 - It runs rustfmt on files that were rustfmt-clean before (`--no-format` to skip).

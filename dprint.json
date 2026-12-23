@@ -1,0 +1,6 @@
+{
+  "excludes": ["**/target", "site/content"],
+  "plugins": [
+    "npm:@dprint/markdown@0.31.1"
+  ]
+}

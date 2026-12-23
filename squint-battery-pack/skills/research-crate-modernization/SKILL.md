@@ -27,46 +27,51 @@ The method has five steps:
 
 Read all of these files in `cargo-squint/rules/`:
 
-| File | What it covers |
-|------|---------------|
-| `upgrades.toml` | Major-version bumps with API breaks (dependency, path, method rules) |
-| `deprecated.toml` | Unmaintained, deprecated, archived crates (dependency, macro, path rules) |
-| `std.toml` | Crates upstreamed into std (pattern, path, macro rules) |
-| `chrono.toml` | chrono deprecated APIs (method, path rules) |
-| `ring.toml` | ring 0.16 → 0.17 and deprecated APIs (dependency, path, method rules) |
-| `rusty.toml` | Idiom opinions, some path rules for std items (criterion, scopeguard, filetime) |
-| `ecosystem.toml` | Generated database of 450+ crates with status, successors, std_successors |
-| `edition.toml` | Edition migrations (no specific libraries) |
-| `features.toml` | Feature gates (no specific libraries) |
+| File              | What it covers                                                                  |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `upgrades.toml`   | Major-version bumps with API breaks (dependency, path, method rules)            |
+| `deprecated.toml` | Unmaintained, deprecated, archived crates (dependency, macro, path rules)       |
+| `std.toml`        | Crates upstreamed into std (pattern, path, macro rules)                         |
+| `chrono.toml`     | chrono deprecated APIs (method, path rules)                                     |
+| `ring.toml`       | ring 0.16 → 0.17 and deprecated APIs (dependency, path, method rules)           |
+| `rusty.toml`      | Idiom opinions, some path rules for std items (criterion, scopeguard, filetime) |
+| `ecosystem.toml`  | Generated database of 450+ crates with status, successors, std_successors       |
+| `edition.toml`    | Edition migrations (no specific libraries)                                      |
+| `features.toml`   | Feature gates (no specific libraries)                                           |
 
 For each rule, note: `id`, `kind`, `category`, `plan`, `crate`, `version`/`to_version`, `paths`/`names`, `rename`/`replace_with`, `message`, `docs`, `fix` (safe/dangerous), `since_rust`.
 
 Build a master list grouped by category:
 
 ### Category A: Upgrade rules (major-version bumps)
+
 From `upgrades.toml` — 8 crates, 12 rules:
 
-| Crate | Current version | Previous major | Key migration |
-|-------|----------------|----------------|---------------|
-| thiserror | 2.0.21 | 1.x | Raw identifier `{r#type}` → `{type}`; direct dep required; optional `std` feature |
-| syn | 3.0.9 | 2.x | `Type::BareFn` → `Type::FnPtr`; `Punctuated::pop` → `Option<T>`; many syntax-tree renames |
-| clap | 4.6.7 | 3.x | `#[clap]` → `#[arg]`/`#[command]`; `App` → `Command`; `with_name` → `new` |
-| bitflags | 2.13.2 | 1.x | Explicit trait derives; `.bits()` / `from_bits_retain()` |
-| hyper | 1.12.0 | 0.14 | `Body` is a trait; `Client`/`Server` in `hyper-util` |
-| tokio | 1.54.1 | 0.x | `delay_for` → `sleep`; `threaded_scheduler` → `new_multi_thread` |
-| base64 | 0.23.1 | 0.21/0.20 | Free functions → `Engine` API (`STANDARD.encode()`) |
-| rand | 0.10.3 | 0.9/0.8 | `thread_rng()` → `rng()`; `gen` → `random`; `distributions` → `distr` |
+| Crate     | Current version | Previous major | Key migration                                                                             |
+| --------- | --------------- | -------------- | ----------------------------------------------------------------------------------------- |
+| thiserror | 2.0.21          | 1.x            | Raw identifier `{r#type}` → `{type}`; direct dep required; optional `std` feature         |
+| syn       | 3.0.9           | 2.x            | `Type::BareFn` → `Type::FnPtr`; `Punctuated::pop` → `Option<T>`; many syntax-tree renames |
+| clap      | 4.6.7           | 3.x            | `#[clap]` → `#[arg]`/`#[command]`; `App` → `Command`; `with_name` → `new`                 |
+| bitflags  | 2.13.2          | 1.x            | Explicit trait derives; `.bits()` / `from_bits_retain()`                                  |
+| hyper     | 1.12.0          | 0.14           | `Body` is a trait; `Client`/`Server` in `hyper-util`                                      |
+| tokio     | 1.54.1          | 0.x            | `delay_for` → `sleep`; `threaded_scheduler` → `new_multi_thread`                          |
+| base64    | 0.23.1          | 0.21/0.20      | Free functions → `Engine` API (`STANDARD.encode()`)                                       |
+| rand      | 0.10.3          | 0.9/0.8        | `thread_rng()` → `rng()`; `gen` → `random`; `distributions` → `distr`                     |
 
 ### Category B: Deprecated / unmaintained crates
+
 From `deprecated.toml` — 15 crates, 16 rules. Each has a status, RustSec ID(s), and primary replacement.
 
 ### Category C: Std replacements
+
 From `std.toml` + `rusty.toml` — 17 crates/patterns. Each has a std replacement, stabilization Rust version, and migration mapping.
 
 ### Category D: chrono and ring
+
 From `chrono.toml` (4 rules) and `ring.toml` (5 rules).
 
 ### Category E: Generated ecosystem database
+
 From `ecosystem.toml` — 450+ crates with `latest`, `last_release`, `status`, `evidence`, `advisories`, `std_successors`, `successors`.
 
 ## Step 2: Spawn parallel research sub-agents
@@ -80,32 +85,36 @@ Dispatch 3–4 sub-agents in parallel, one per category group. Each agent should
 Example sub-agent prompts (adapt to your crate list):
 
 **Upgrade crates agent:**
+
 > Research these crates: thiserror, syn, clap, bitflags, hyper, tokio, base64, rand. For each: current stable version, previous major versions, key API changes/breaking changes, migration path, deprecation/security/unmaintained status, and official docs URLs. Return detailed findings per crate.
 
 **Deprecated crates agent:**
+
 > Research these crates: error-chain, failure, structopt, tempdir, memmap, dotenv, ansi_term, yaml-rust, serde_yaml, proc-macro-error, instant, rustc-serialize, difference, paste, async-std. For each: status (unmaintained/archived/deprecated), deprecation date, RustSec ID(s), recommended replacement, API differences, and links.
 
 **Std replacement agent:**
+
 > Research these crates: lazy_static, once_cell, num_cpus, atty, is-terminal, crossbeam, byteorder, maplit, static_assertions, array_init, itertools, memoffset, matches, async-trait, criterion::black_box, scopeguard, filetime. For each: std replacement, stabilization Rust version, old crate last version, API mapping, migration example, links.
 
 **chrono + ring agent:**
+
 > Research chrono and ring. For each: current version, deprecated APIs and replacements, migration guidance, RustSec status, docs URLs.
 
 ## Step 3: Per-crate research questions
 
 For every crate, answer these:
 
-| Question | Why it matters |
-|----------|---------------|
-| Current stable version and release date? | Needed for `to_version` and currency checks |
-| Previous major version(s)? | Defines the upgrade path the rule covers |
-| Key API changes / breaking changes? | Drives `paths`, `names`, `rename`, `suggestion` fields |
-| Migration path (code before/after)? | Becomes the rule's `suggestion`, `message`, and examples |
-| Deprecation / unmaintained / archived status? | Determines `category` and `level` |
-| RustSec advisory IDs? | Drives `deny` level for `vulnerable`/`yanked` |
-| Recommended successor crate? | Populates `successors` in ecosystem data |
-| Official docs / changelog URLs? | Goes in the rule's `docs` field |
-| `since_rust` for the replacement? | Gates the rule against the crate's `rust-version` |
+| Question                                      | Why it matters                                           |
+| --------------------------------------------- | -------------------------------------------------------- |
+| Current stable version and release date?      | Needed for `to_version` and currency checks              |
+| Previous major version(s)?                    | Defines the upgrade path the rule covers                 |
+| Key API changes / breaking changes?           | Drives `paths`, `names`, `rename`, `suggestion` fields   |
+| Migration path (code before/after)?           | Becomes the rule's `suggestion`, `message`, and examples |
+| Deprecation / unmaintained / archived status? | Determines `category` and `level`                        |
+| RustSec advisory IDs?                         | Drives `deny` level for `vulnerable`/`yanked`            |
+| Recommended successor crate?                  | Populates `successors` in ecosystem data                 |
+| Official docs / changelog URLs?               | Goes in the rule's `docs` field                          |
+| `since_rust` for the replacement?             | Gates the rule against the crate's `rust-version`        |
 
 ## Step 4: Map findings to rules
 
@@ -118,6 +127,7 @@ For each finding, identify which `[[rule]]` in `cargo-squint/rules/*.toml` cover
 - **Pattern rule** (`kind = "pattern"`) — names a built-in structural detector in `PATTERNS` (src/scan.rs). Use for `lazy-static`, `crossbeam-scope`, `let-else`, etc.
 
 For each rule, set:
+
 - `category` — `upgrade`, `deprecated`, `std`, `edition`, `idiom`, `rusty`
 - `level` — `deny`/`warn` for actionable; `suggest` for opinions; `off` to disable
 - `fix` — `safe` if behavior-preserving, `dangerous` (default) if it may break compilation
@@ -147,6 +157,7 @@ why = ["named as an alternative in RUSTSEC-X", ...]
 
 **A. Auto-generate hand-written rules from ecosystem data**
 The 38 hand-written rules in `upgrades.toml`, `deprecated.toml`, `std.toml`, `chrono.toml`, `ring.toml` could be generated from or validated against `ecosystem.toml`:
+
 - If `ecosystem.toml` marks `ring` as `unmaintained` with successor `ring 0.17`, the `ring/upgrade` rule could be auto-generated.
 - If `ecosystem.toml` marks `atty` as `unmaintained` with `std_successors = ["std::io::IsTerminal"]`, the `std/atty-dep` rule could be auto-generated.
 - Extend `modernize-ecosystem` to emit `[[rule]]` TOML for ecosystem-tracked crates without hand-written rules.
@@ -156,18 +167,21 @@ When a hand-written deprecation rule exists (e.g. `deprecated/tempdir` → `temp
 
 **C. Use ecosystem scores to prioritize fixes**
 The `successors` entries have `score` and `recommended` fields. cargo-squint can:
+
 - `deny`-level for `yanked` or `vulnerable` (already done via `ecosystem/yanked`, `ecosystem/vulnerable`)
 - `warn` for `unmaintained` crates with a clear successor
 - `suggest` for `at-risk` crates (already done)
 
 **D. Share the database across projects**
 Since `ecosystem.toml` is plain TOML, it can be:
+
 - Version-controlled and shared between teams/orgs
 - Overridden per-project via `--ecosystem FILE` or `CARGO_SQUINT_ECOSYSTEM` (supported in `cargo-squint/src/ecosystem.rs`)
 - Extended with project-specific rules via `.squint` files (`[[rule]]` tables)
 
 **E. Build a "modernization scorecard" per crate**
 Compute urgency from ecosystem data:
+
 - Time since `last_release`
 - `status` (unmaintained > deprecated > archived > at-risk)
 - RustSec advisory count
