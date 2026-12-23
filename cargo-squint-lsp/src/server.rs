@@ -124,8 +124,9 @@ impl Inner {
         text: &str,
         findings: impl Iterator<Item = &cargo_squint::scan::Finding>,
     ) {
+        let path = url.to_file_path().unwrap_or_default();
         let converted: Vec<Finding> = findings
-            .map(|f| DiagnosticEngine::convert(f, text))
+            .map(|f| DiagnosticEngine::convert(f, &path, text))
             .collect();
         let diagnostics = converted.iter().map(diagnostic).collect();
         {
@@ -389,7 +390,6 @@ impl LanguageServer for SquintServer {
     ) -> tower_lsp::jsonrpc::Result<Option<CodeActionResponse>> {
         let CodeActionParams {
             text_document: text_document_identifier,
-            range,
             context,
             ..
         } = params;
@@ -413,7 +413,7 @@ impl LanguageServer for SquintServer {
             }
 
             let finding = finding.unwrap();
-            if finding.suggestion.is_none() {
+            if finding.edits.is_empty() {
                 continue; // no mechanical fix available
             }
 
@@ -424,10 +424,7 @@ impl LanguageServer for SquintServer {
                 edit: Some(WorkspaceEdit {
                     changes: Some(HashMap::from([(
                         text_document_identifier.uri.clone(),
-                        vec![TextEdit {
-                            range,
-                            new_text: finding.suggestion.unwrap_or_default(),
-                        }],
+                        finding.edits,
                     )])),
                     document_changes: None,
                     change_annotations: None,
