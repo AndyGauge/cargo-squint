@@ -182,6 +182,7 @@ See `squint-battery-pack/skills/modernize-crate/SKILL.md` for the full skill.
 - **No type information by default**: method and symbol rules match by name, gated by imports and version. `cargo squint --typed` (or the LSP) checks them against real types through `cargo-squint-ra`; pattern detectors stay syntactic — they can't tell `Option::map_or` from another type's `map_or`, which is why they're opinions — unless the rule names an `owner`, which typed runs check.
 - **No glob-import resolution**: paths are resolved through explicit `use` imports only.
 - **Macro bodies**: only expression-list or statement macros are scanned (e.g. `println!`, `vec!`, `assert!`). Bodies like `lazy_static! { static ref … }` aren't scanned.
+- **Changelogs**: each published crate (`cargo-squint`, `squint-battery-pack`, `modernize-battery-pack`) has a `CHANGELOG.md` (Keep a Changelog). Add user-visible changes under `## [Unreleased]`; a release renames that section to the version and date.
 - **Markdown is formatted with dprint** (`dprint.json`): run `dprint fmt` after editing docs; CI checks it. `site/content` is excluded (recipe line numbers, generated docs).
 - **`--fix` refuses a dirty working tree** unless `--allow-dirty` (or `--allow-no-vcs` outside git).
 - **`--dangerous` reverts files** that don't compile after `cargo check`; read the "Reverted" line for files needing hand migration.

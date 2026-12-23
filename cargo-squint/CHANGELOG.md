@@ -1,0 +1,52 @@
+# Changelog
+
+All notable changes to `cargo-squint` are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- `on` for `attribute` rules: flag the attribute only on these items (`on = ["trait"]`; items are `const`, `enum`, `extern`, `extern-crate`, `fn`, `impl`, `macro`, `mod`, `static`, `struct`, `trait`, `type`, `union`, `use`).
+- `owner` on `pattern` rules: typed runs (`--typed`, the language server, the agent hook) drop matches whose method belongs to another type.
+- Ecosystem data can say which versions a status doesn't apply to (`unaffected = [">= 0.17"]`), taken from the RustSec advisory's `patched` and `unaffected` ranges. Files passed with `--ecosystem` may use it too.
+- `remote::query_daemon`: ask the shared daemon with editor buffers in place of the files on disk (used by `cargo-squint-lsp`).
+
+### Fixed
+
+- Unmaintained and vulnerable statuses only apply to the versions their advisory covers. `ring` 0.17 is no longer reported as unmaintained (RUSTSEC-2025-0010 covers versions before 0.17), nor `hickory-proto` 0.26 as vulnerable; 19 crates in the built-in data are affected.
+- `std/async-trait` no longer flags `impl` blocks. An impl must match its trait, so an impl of another crate's `#[async_trait]` trait (tower-lsp's `LanguageServer`) has to keep the attribute; the rule now flags trait declarations only.
+- `rusty/is-none-or` is dropped in typed runs when `map_or` is `Result`'s, which has no `is_none_or`.
+- Nested crates listed in `[workspace] exclude` are no longer reported as "not workspace members and were not analyzed".
+- Source files are scanned in path order, so findings come out in the same order on every filesystem.
+
+## [0.2.0] - 2026-12-23
+
+### Added
+
+- `cargo squint json`: the report for agents. Fix edits carry exact positions (`start`/`end` line and column, `start_byte`/`end_byte`), and a top-level `typed` field says what checked types (`shared`, `helper` or `off`). Types are used automatically when a daemon or language server is already warm.
+- `cargo squint daemon`: one per-user daemon (`cargo-squint-ra --daemon`) that keeps rust-analyzer warm for every workspace on the machine, in one database, so the standard library and shared dependencies are loaded once. A workspace is loaded the first time a run asks about it and reloaded when its `Cargo.lock` changes. `--status` lists what's loaded.
+- `cargo squint hook`: a `PostToolUse` hook (`--format symposium` or `claude`) that returns an edited Rust file's findings to the agent as context. It stays silent for other files, clean files and errors, and always exits 0.
+- `--no-typed` turns off the automatic use of a warm resolver.
+- MSRV from Clippy: rules are judged against `msrv` in a `.squint` (cascades per folder; `root = true` cuts it), then Clippy's `msrv` (`clippy.toml` / `.clippy.toml`, found the way Clippy finds it), then `rust-version`. Notes, the human header and the JSON report (`msrv`) say where the number came from.
+
+### Changed
+
+- A malformed `msrv` in a `.squint` stops the run and names the file.
+
+## [0.1.0] - 2026-12-23
+
+First release on crates.io. The project was called `cargo-modernize` before.
+
+### Added
+
+- A syntax pass over every file (`syn`): rules matched against resolved imports, reported like rustc, with rewrites applied like rustfmt (`--fix` for safe ones, `--dangerous` for the rest, checked with `cargo check` and reverted when they don't compile).
+- Built-in rule packs: crate upgrades (rand, ring, chrono, clap, tokio, …), std replacements, deprecated std APIs, unmaintained and vulnerable crates (ecosystem data generated weekly from RustSec, crates.io and GitHub), edition migrations, stable feature gates, and idioms by Rust release (`rusty`, `walk`).
+- `.squint` files: per-folder levels and project rules that cascade like `.editorconfig`; a deeper file can redefine a rule's `id`, and `root = true` ignores what's above.
+- Project rules for exact items (`kind = "symbol"`), a call's argument or an attribute's value (`argument`, `values`, `prefer`), and methods by owner (`owner`).
+- `--typed`: settle method and symbol rules with real types through `cargo-squint-ra`, borrowing a running language server's rust-analyzer when there is one.
+- Old syntax that `syn` rejects (bare `Fn()` trait objects, anonymous parameters, `await` as a name) is patched in memory so those files are still scanned; every run reports how much source it couldn't scan.
+- Output formats `human`, `plans` and `json`; `--explain <rule>` shows real-world examples; `--fail-on` and `--min-level` for CI.
+
+[Unreleased]: https://github.com/AndyGauge/cargo-squint/compare/5438ed164b2f695708d0c23f59a4f8c882d0ba1a...main
+[0.2.0]: https://github.com/AndyGauge/cargo-squint/tree/5438ed164b2f695708d0c23f59a4f8c882d0ba1a/cargo-squint
+[0.1.0]: https://github.com/AndyGauge/cargo-squint/tree/796b022777430bc70eb0f7f04658cc7dd493f5c5/cargo-squint
