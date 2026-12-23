@@ -2,6 +2,9 @@
 //! every `.squint` from the workspace root down to a file's folder applies,
 //! deeper files win, and `root = true` stops inheritance from above.
 //!
+//! `msrv = "1.75"` sets the Rust version rules are judged against for the folder and
+//! below, overriding Clippy's `msrv` (clippy.toml) and Cargo.toml's `rust-version`.
+//!
 //! Project rules (`[[rule]]`) cascade the same way: a rule applies in its folder and
 //! below, a deeper `.squint` that defines the same id replaces it there (built-in
 //! rules included), and `root = true` hides the rules of folders above.
@@ -36,11 +39,15 @@ struct Raw {
     rules: BTreeMap<String, Level>,
     #[serde(default, rename = "rule")]
     defs: Vec<toml::Value>,
+    /// The MSRV for this folder and below, overriding Clippy's `msrv` and `rust-version`.
+    #[serde(default)]
+    msrv: Option<String>,
 }
 
 struct DirConfig {
     root: bool,
     levels: Vec<(String, Level)>,
+    msrv: Option<semver::Version>,
 }
 
 #[derive(Default)]
@@ -74,7 +81,14 @@ impl Config {
                     defs.push(r);
                 }
             }
-            cfg.dirs.insert(dir, DirConfig { root: raw.root, levels: raw.rules.into_iter().collect() });
+            let msrv = match &raw.msrv {
+                Some(v) => Some(
+                    crate::project::parse_loose_version(v)
+                        .with_context(|| format!("{}: `msrv = {v:?}` isn't a Rust version like \"1.75\"", path.display()))?,
+                ),
+                None => None,
+            };
+            cfg.dirs.insert(dir, DirConfig { root: raw.root, levels: raw.rules.into_iter().collect(), msrv });
         }
         Ok((cfg, defs))
     }
@@ -96,6 +110,22 @@ impl Config {
 }
 
 impl Config {
+    /// The `msrv` set for `file` by the deepest `.squint` above it (not past `root = true`),
+    /// with that `.squint`'s folder.
+    pub fn msrv(&self, file: &Path) -> Option<(semver::Version, PathBuf)> {
+        for dir in file.ancestors().skip(1).take_while(|d| d.starts_with(&self.root)) {
+            if let Some(c) = self.dirs.get(dir) {
+                if let Some(v) = &c.msrv {
+                    return Some((v.clone(), dir.to_path_buf()));
+                }
+                if c.root {
+                    return None;
+                }
+            }
+        }
+        None
+    }
+
     /// Does `rule` (one of `rules`) apply to `file`? See the module docs.
     pub fn visible(&self, rule: &Rule, file: &Path, rules: &[Rule]) -> bool {
         let Some(depth) = self.reach(rule, file) else { return false };

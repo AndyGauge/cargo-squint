@@ -168,6 +168,7 @@ See `squint-battery-pack/skills/modernize-crate/SKILL.md` for the full skill.
 ## Conventions and gotchas
 
 - **Edition 2024, rust-version 1.88** for the workspace. `cargo-squint-ra` and `cargo-squint-lsp` need 1.98 (the `ra_ap_*` crates) and declare it themselves; keep rust-analyzer out of the other crates so they keep 1.88. Don't raise `rust-version` without asking — it's a compatibility promise to downstream users, and a raise is a semver bump.
+- **MSRV**: rules are judged against, most specific first, `msrv` in a `.squint` (cascades per folder), Clippy's `msrv` (`clippy.toml`/`.clippy.toml`, Clippy's lookup: `$CLIPPY_CONF_DIR`, else the crate folder and parents), then `rust-version`. `Package::rust_version` is that effective value, `Package::msrv_from` where it came from.
 - **No type information by default**: method and symbol rules match by name, gated by imports and version. `cargo squint --typed` (or the LSP) checks them against real types through `cargo-squint-ra`; pattern detectors stay syntactic — they can't tell `Option::map_or` from another type's `map_or`, which is why they're opinions.
 - **No glob-import resolution**: paths are resolved through explicit `use` imports only.
 - **Macro bodies**: only expression-list or statement macros are scanned (e.g. `println!`, `vec!`, `assert!`). Bodies like `lazy_static! { static ref … }` aren't scanned.

@@ -129,6 +129,12 @@ root = true                     # ignore everything configured above this folder
 "*" = "off"
 ```
 
+A rule whose replacement needs a newer Rust than your MSRV says so in a note, e.g. `needs rust-version >= 1.80 (MSRV 1.70, from clippy.toml)`, and its fix becomes dangerous. The MSRV is, most specific first:
+
+1. `msrv = "1.75"` in a `.squint` file, for its folder and below (it cascades like everything else in `.squint`);
+2. Clippy's `msrv`, from `clippy.toml` or `.clippy.toml`, found the way Clippy finds it (`$CLIPPY_CONF_DIR`, else the crate's folder and its parents), so the two tools agree;
+3. `rust-version` in `Cargo.toml`.
+
 Every rule has a default level: `deny`, `warn`, `suggest` (an opinion), or `off`. Findings for APIs that are only on the beta channel are capped at `suggest` until they reach stable.
 
 ### Your own rules

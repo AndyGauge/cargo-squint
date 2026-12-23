@@ -13,6 +13,7 @@ pub struct Workspace {
     pub lock: Vec<LockPkg>,
 }
 
+#[derive(Clone)]
 pub struct Package {
     pub name: String,
     pub version: String,
@@ -20,10 +21,27 @@ pub struct Package {
     pub manifest_path: PathBuf,
     pub workspace_manifest: PathBuf,
     pub edition: u16,
+    /// The MSRV rules are judged against: a `.squint` override, else Clippy's `msrv`,
+    /// else `rust-version` (see [`MsrvSource`]).
     pub rust_version: Option<Version>,
+    pub msrv_from: MsrvSource,
     pub deps: Vec<Dep>,
 }
 
+/// Where a package's MSRV comes from, most specific first. Paths are as they should be
+/// shown (relative to the workspace root when inside it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MsrvSource {
+    /// `msrv` in the `.squint` file of this folder.
+    Squint(PathBuf),
+    /// `msrv` in a Clippy configuration file, which Clippy prefers over `rust-version`.
+    Clippy(PathBuf),
+    /// `rust-version` in Cargo.toml.
+    CargoToml,
+    None,
+}
+
+#[derive(Clone)]
 pub struct Dep {
     pub name: String,
     pub rename: Option<String>,
@@ -51,6 +69,44 @@ impl Package {
     pub fn rust_version_str(&self) -> String {
         self.rust_version.as_ref().map_or("none".into(), |v| format!("{}.{}", v.major, v.minor))
     }
+
+    /// The MSRV and where it's set, e.g. `1.70, from clippy.toml`.
+    pub fn msrv_label(&self) -> String {
+        let v = self.rust_version_str();
+        match &self.msrv_from {
+            MsrvSource::Squint(dir) if dir.as_os_str().is_empty() => format!("{v}, from .squint"),
+            MsrvSource::Squint(dir) => format!("{v}, from {}/.squint", dir.display()),
+            MsrvSource::Clippy(file) => format!("{v}, from {}", file.display()),
+            MsrvSource::CargoToml => format!("{v}, from Cargo.toml"),
+            MsrvSource::None => v,
+        }
+    }
+
+    /// This package as judged against another MSRV.
+    pub fn with_msrv(&self, msrv: Version, from: MsrvSource) -> Package {
+        Package { rust_version: Some(msrv), msrv_from: from, ..self.clone() }
+    }
+}
+
+/// Clippy's `msrv`, found as Clippy finds its configuration: in `$CLIPPY_CONF_DIR` if set,
+/// else in `dir` and each parent, the first `clippy.toml` or `.clippy.toml` wins. `None` if
+/// there's no configuration or it sets no `msrv`.
+pub fn clippy_msrv(dir: &Path) -> Option<(Version, PathBuf)> {
+    let conf_dir = std::env::var_os("CLIPPY_CONF_DIR").map(PathBuf::from);
+    let dirs: Vec<&Path> = match &conf_dir {
+        Some(d) => vec![d.as_path()],
+        None => dir.ancestors().collect(),
+    };
+    let file = dirs
+        .iter()
+        .flat_map(|d| ["clippy.toml", ".clippy.toml"].map(|name| d.join(name)))
+        .find(|f| f.is_file())?;
+    let config: toml::Value = toml::from_str(&std::fs::read_to_string(&file).ok()?).ok()?;
+    let msrv = match config.get("msrv")? {
+        toml::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    Some((parse_loose_version(&msrv)?, file))
 }
 
 #[derive(Deserialize)]
@@ -129,10 +185,19 @@ pub fn load(manifest_path: Option<&Path>) -> Result<Workspace> {
                     Dep { name: d.name, rename: d.rename, req: d.req, resolved }
                 })
                 .collect();
+            let root = p.manifest_path.parent().unwrap().to_path_buf();
+            let cargo_msrv = p.rust_version.as_deref().and_then(parse_loose_version);
+            let shown = |f: PathBuf| f.strip_prefix(&meta.workspace_root).map(Path::to_path_buf).unwrap_or(f);
+            let (rust_version, msrv_from) = match (clippy_msrv(&root), cargo_msrv) {
+                (Some((v, file)), _) => (Some(v), MsrvSource::Clippy(shown(file))),
+                (None, Some(v)) => (Some(v), MsrvSource::CargoToml),
+                (None, None) => (None, MsrvSource::None),
+            };
             Package {
-                root: p.manifest_path.parent().unwrap().to_path_buf(),
+                root,
                 edition: p.edition.parse().unwrap_or(2015),
-                rust_version: p.rust_version.as_deref().and_then(parse_loose_version),
+                rust_version,
+                msrv_from,
                 name: p.name,
                 version: p.version,
                 manifest_path: p.manifest_path,

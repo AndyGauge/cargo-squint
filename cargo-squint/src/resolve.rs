@@ -285,6 +285,7 @@ mod tests {
             version: "0.0.0".into(),
             edition: 2021,
             rust_version: String::new(),
+            msrv: String::new(),
             findings,
             coverage: Default::default(),
         }

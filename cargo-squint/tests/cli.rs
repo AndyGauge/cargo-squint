@@ -589,3 +589,32 @@ fn hook_reports_an_edited_files_findings_and_nothing_else() {
     // Garbage in: still nothing, still exit 0.
     assert_eq!(hook("symposium", "not json".into()), "");
 }
+
+#[test]
+fn msrv_comes_from_squint_then_clippy_then_cargo_toml() {
+    let v = run_json(&fixture("msrv-sources/Cargo.toml"), &[]);
+    let pkg = &v["packages"][0];
+    // clippy.toml's msrv (1.70) wins over Cargo.toml's rust-version (1.80), as for Clippy.
+    assert_eq!(pkg["msrv"], "1.70, from clippy.toml");
+    let finding = |file: &str| {
+        pkg["findings"].as_array().unwrap().iter().find(|f| f["rule"] == "rusty/io-error-other" && f["file"] == file).unwrap().clone()
+    };
+    let old = finding("src/lib.rs");
+    let note = old["note"].as_str().unwrap();
+    assert!(note.contains("1.74") && note.contains("1.70, from clippy.toml"), "{note}");
+    assert_eq!(old["fix"]["dangerous"], true, "a fix needing a newer Rust than the MSRV is dangerous");
+    // src/fresh/.squint sets msrv = "1.80": that folder can take the fix as is.
+    let fresh = finding("src/fresh/mod.rs");
+    assert!(fresh["note"].is_null(), "{fresh}");
+    assert_eq!(fresh["fix"]["dangerous"], false);
+}
+
+#[test]
+fn a_bad_msrv_in_squint_is_an_error() {
+    let dir = copy_fixture("msrv-sources");
+    std::fs::write(dir.join("src/fresh/.squint"), "msrv = \"soon\"\n").unwrap();
+    let out = modernize(&dir, &["--format", "json"]);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains(".squint") && err.contains("isn't a Rust version"), "{err}");
+}

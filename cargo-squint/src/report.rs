@@ -101,7 +101,7 @@ pub fn plans(reports: &[PackageReport], rustc: Option<&semver::Version>, unanaly
             "{} {} {}",
             st.bold("cargo squint:"),
             st.bold(format!("{} v{}", r.name, r.version)),
-            st.dim(format!("(edition {}, rust-version {}{toolchain})", r.edition, r.rust_version))
+            st.dim(format!("(edition {}, MSRV {}{toolchain})", r.edition, r.msrv))
         );
         if r.findings.is_empty() {
             println!("  {} nothing to modernize\n", st.green("✓"));
@@ -333,6 +333,7 @@ pub fn json(reports: &[PackageReport], unanalyzed: &[String], typed: &str) {
                 "version": r.version,
                 "edition": r.edition,
                 "rust_version": r.rust_version,
+                "msrv": r.msrv,
                 "coverage": coverage_json(&Totals::of(std::slice::from_ref(r)), &r.coverage.skipped, &r.coverage.repaired),
                 "findings": findings,
             })
