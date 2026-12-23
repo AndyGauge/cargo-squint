@@ -1,0 +1,39 @@
+# Project rules for the whole crate.
+
+[[rule]]
+id = "shop/fetch"
+kind = "symbol"
+category = "deprecated"
+symbol = "crate::store::Backend::fetch"
+rename = "fetch_async"
+message = "`Backend::fetch` blocks; use `fetch_async`."
+
+[[rule]]
+id = "shop/seqcst"
+kind = "symbol"
+category = "idiom"
+level = "warn"
+symbol = "std::sync::atomic::AtomicBool::store"
+argument = 1
+prefer = "std::sync::atomic::Ordering::SeqCst"
+message = "`READY` is read across threads: store it with `SeqCst`."
+
+[[rule]]
+id = "shop/camel"
+kind = "attribute"
+category = "idiom"
+level = "warn"
+names = ["serde"]
+argument = "rename_all"
+values = ["snake_case"]
+prefer = "camelCase"
+message = "API types are camelCase."
+
+# Replaces the built-in rule of the same id everywhere in this crate.
+[[rule]]
+id = "rusty/trim_left"
+kind = "method"
+category = "idiom"
+level = "warn"
+names = ["trim_left"]
+message = "Shop style: `trim_start`."

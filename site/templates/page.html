@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ page.title }} · {{ config.title }}{% endblock title %}
+{% block description %}{{ page.description or config.description }}{% endblock description %}
+{% block content %}
+{% set is_recipe = page.components[0] == "recipes" %}
+<article>
+  <p class="crumbs">{% if is_recipe %}<a href="{{ get_url(path='@/recipes/_index.md') }}">Recipes</a>{% else %}<a href="{{ get_url(path='@/docs/_index.md') }}">Docs</a>{% endif %}</p>
+  <h1>{{ page.title }}</h1>
+  {% if page.description %}<p class="lede">{{ page.description }}</p>{% endif %}
+  <div class="page-meta">
+    <time datetime="{{ page.date }}">{{ page.date | date(format="%b %e, %Y") }}</time>
+    {% if page.taxonomies?.topics %}{% for t in page.taxonomies.topics %}<a class="chip" href="{{ get_taxonomy_url(kind='topics', term=t) }}">{{ t }}</a>{% endfor %}{% endif %}
+    {% if page.extra?.source %}<a class="source" href="{{ config.extra.repo }}/blob/{{ config.extra.branch }}/{{ page.extra.source }}">Edit {{ page.extra.source }} on GitHub</a>{% endif %}
+  </div>
+  {% if is_recipe %}
+  <p class="tested">Tested: CI builds this recipe's files into a crate and checks the findings shown here.</p>
+  {% endif %}
+  <div class="prose">{{ page.content | safe }}</div>
+  {% if is_recipe %}
+  <nav class="pager">
+    {% if page.lower %}<a href="{{ page.lower.permalink }}">← {{ page.lower.title }}</a>{% else %}<span></span>{% endif %}
+    {% if page.higher %}<a href="{{ page.higher.permalink }}">{{ page.higher.title }} →</a>{% endif %}
+  </nav>
+  {% endif %}
+</article>
+{% endblock content %}

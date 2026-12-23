@@ -1,6 +1,6 @@
 import json, os, re, subprocess, sys, time, glob, tomllib
 from concurrent.futures import ThreadPoolExecutor
-BIN = "/Users/andy/tmp/modernize/target/debug/cargo-modernize"
+BIN = "/Users/andy/tmp/modernize/target/debug/cargo-squint"
 fetch = json.load(open("data/fetch.json"))
 KEEP = int(sys.argv[1]) if len(sys.argv) > 1 else 30
 # first KEEP viable per year, in the shuffled candidate order
@@ -57,7 +57,7 @@ def run(r):
     res["groundtruth"] = gt
     t0 = time.time()
     try:
-        p = subprocess.run([BIN, "modernize", "--manifest-path", d + "/Cargo.toml", "--format", "json", "--fail-on", "off"],
+        p = subprocess.run([BIN, "squint", "--manifest-path", d + "/Cargo.toml", "--format", "json", "--fail-on", "off"],
                            capture_output=True, text=True, timeout=420)
         res["exit"] = p.returncode; res["secs"] = round(time.time() - t0, 1)
         err = p.stderr

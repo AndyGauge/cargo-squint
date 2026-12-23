@@ -1,11 +1,11 @@
-id = "modernize"
-name = "cargo-modernize"
+id = "squint"
+name = "cargo-squint"
 version = "0.0.1"
 schema_version = 1
 authors = ["Andrew Gauger"]
-description = "cargo-modernize diagnostics and quick fixes for Rust"
-repository = "https://github.com/andygauge/modernize"
+description = "cargo-squint diagnostics and quick fixes for Rust"
+repository = "https://github.com/AndyGauge/cargo-squint"
 
-[language_servers.modernize]
-name = "cargo-modernize"
+[language_servers.squint]
+name = "cargo-squint"
 languages = ["Rust"]

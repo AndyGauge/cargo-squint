@@ -1,0 +1,30 @@
+base_url = "https://andygauge.github.io/cargo-squint"
+title = "cargo squint"
+description = "Recipes and documentation for cargo-squint: find Rust code the ecosystem has moved past, and configure it per folder with .squint files."
+default_language = "en"
+compile_sass = false
+build_search_index = false
+generate_feeds = true
+feed_filenames = ["atom.xml"]
+feed_limit = 100
+
+# Docs are copied in from the repository (sync.py); never treat their text as templates.
+skip_content_templating = ["docs/*.md"]
+
+taxonomies = [
+  { name = "topics", feed = true },
+]
+
+[markdown]
+smart_punctuation = false
+external_links_target_blank = false
+
+[markdown.highlighting]
+error_on_missing_language = false
+style = "inline"
+light_theme = "github-light"
+dark_theme = "github-dark"
+
+[extra]
+repo = "https://github.com/AndyGauge/cargo-squint"
+branch = "main"

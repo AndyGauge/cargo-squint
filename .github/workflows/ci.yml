@@ -19,7 +19,7 @@ jobs:
       - run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets
 
-  # Dogfood: run cargo-modernize on this repo and report upcoming changes on the PR.
+  # Dogfood: run cargo-squint on this repo and report upcoming changes on the PR.
   # Advisory only, so it never fails the build; use `--fail-on warn` to make it a gate.
   modernize:
     runs-on: ubuntu-latest
@@ -30,17 +30,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build -p cargo-modernize
-      - name: Run cargo modernize on itself
+      - run: cargo build -p cargo-squint
+      - name: Run cargo squint on itself
         run: |
           {
-            echo '<!-- cargo-modernize-advisory -->'
-            echo '### cargo modernize on itself'
+            echo '<!-- cargo-squint-advisory -->'
+            echo '### cargo squint on itself'
             echo
             echo 'Advisory: upcoming features and idioms this repo could adopt. This does not block merging.'
             echo
             echo '```'
-            ./target/debug/cargo-modernize modernize --format plans --min-level suggest 2>&1 || true
+            ./target/debug/cargo-squint squint --format plans --min-level suggest 2>&1 || true
             echo '```'
           } | tee modernize-report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Comment on the PR

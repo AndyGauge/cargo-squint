@@ -4,11 +4,11 @@ Method. Eight long-lived projects were checked out at their last commit of 2019 
 rust-cookbook, ripgrep, fd, bat, hyperfine, tokei, just, alacritty. Two passes:
 
 1. **Idiom census**: regex counts of old vs. new spellings (cookbook counted in its `.md` recipes).
-2. **Tool run**: `cargo modernize --format json` on both snapshots of the seven crates.
+2. **Tool run**: `cargo squint --format json` on both snapshots of the seven crates.
 
 Real before/after pairs were then mined from the same files across snapshots and from the
 commit history (e.g. rust-cookbook #754, #806, #865, #872). They're attached to rules as
-`[[rule.examples]]`, shown by `cargo modernize --explain <rule>`, and back the
+`[[rule.examples]]`, shown by `cargo squint --explain <rule>`, and back the
 `tests/fixtures/rusty-2019` → `rusty-2026` fixture pair.
 
 Stabilization data comes from rust-lang/rust's **beta** branch (1.100.0 at the time):
@@ -84,7 +84,7 @@ What the projects did on their own: `lazy_static` and `atty` went to zero everyw
 args (33 → 1,153), let-else (20 → 166), `is_some_and` (0 → 71), and `matches!` became the norm;
 ripgrep replaced every `__Nonexhaustive` with `#[non_exhaustive]`; bat dropped `max_value()`.
 
-## cargo-modernize findings on the same snapshots
+## cargo-squint findings on the same snapshots
 
 Rules that track a completed migration fall to zero. What remains in 2026 is real, not noise. Spot checks:
 `io::Error::new(ErrorKind::Other, ..)` in ripgrep, `strip_prefix(..).unwrap_or(..)` (13, candidates

@@ -1,0 +1,8 @@
+# Same id: replaces the crate-wide rule below this folder.
+[[rule]]
+id = "shop/fetch"
+kind = "symbol"
+category = "deprecated"
+level = "suggest"
+symbol = "crate::store::Backend::fetch"
+message = "Legacy code: migrate off `Backend::fetch` by Q3."

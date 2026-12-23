@@ -1,4 +1,4 @@
-# Weekly refresh of cargo-modernize's ecosystem data (latest versions, maintenance
+# Weekly refresh of cargo-squint's ecosystem data (latest versions, maintenance
 # status, successors). Opens a PR so a human reviews new flags before they ship.
 name: ecosystem data
 on:
@@ -27,12 +27,12 @@ jobs:
           MODERNIZE_CONTACT: ${{ vars.MODERNIZE_CONTACT }}
         run: cargo run --release -p modernize-ecosystem -- --top 500
       - name: Check the data still loads
-        run: cargo test -p cargo-modernize
+        run: cargo test -p cargo-squint
       - name: Open PR
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git diff --quiet -- cargo-modernize/rules/ecosystem.toml && exit 0
+          git diff --quiet -- cargo-squint/rules/ecosystem.toml && exit 0
           branch="ecosystem/$(date +%F)"
           git switch -c "$branch"
           git -c user.name="github-actions" -c user.email="github-actions@users.noreply.github.com" \

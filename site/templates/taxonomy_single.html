@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}{{ term.name }} · {{ config.title }}{% endblock title %}
+{% block content %}
+<p class="crumbs"><a href="{{ get_url(path='topics') }}">Topics</a></p>
+<h1>{{ term.name }}</h1>
+<p class="feed-line"><a class="feed-link" href="{{ term.permalink }}atom.xml">Subscribe to this topic (Atom)</a></p>
+{% for page in term.pages | sort(attribute="title") %}{% include "partials/entry.html" %}{% endfor %}
+{% endblock content %}

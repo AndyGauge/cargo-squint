@@ -1,0 +1,19 @@
+# Project rules, checked against real types by the tests.
+
+[[rule]]
+id = "decoys/fetch"
+kind = "symbol"
+category = "deprecated"
+symbol = "crate::store::Backend::fetch"
+rename = "fetch_async"
+message = "`Backend::fetch` is deprecated; use `fetch_async`."
+
+[[rule]]
+id = "decoys/seqcst"
+kind = "symbol"
+category = "idiom"
+level = "warn"
+symbol = "std::sync::atomic::AtomicBool::store"
+argument = 1
+prefer = "std::sync::atomic::Ordering::SeqCst"
+message = "Store `READY` with `SeqCst`."
