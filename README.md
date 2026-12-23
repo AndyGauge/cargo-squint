@@ -8,27 +8,27 @@ Most linters pick one model. Syntactic tools parse each file and match patterns:
 
 ![In Zed: a deprecated `trim_left` is flagged the moment it's pasted, fixed from the quick-fix menu, then undone and redone](docs/media/quick-fix.gif)
 
-*In Zed: `name.trim_left()` is flagged as soon as it's pasted (types confirm it's `str`'s method), the quick fix makes it `trim_start`, and undo/redo bring the problem back and fix it again. Each typed check takes about 3 ms.*
+_In Zed: `name.trim_left()` is flagged as soon as it's pasted (types confirm it's `str`'s method), the quick fix makes it `trim_start`, and undo/redo bring the problem back and fix it again. Each typed check takes about 3 ms._
 
 ```
-          every file                      a few spans                     one warm instance
-  ┌──────────────────────────┐   ┌───────────────────────────────┐   ┌──────────────────────────┐
-  │ syntax pass (syn)        │──▶│ typed pass (rust-analyzer)    │◀──│ shared: LSP ⇄ CLI socket │
-  │ parse, resolve imports,  │   │ only findings marked "needs   │   │ or a helper kept for the │
-  │ match rules              │   │ types"; batched per file,     │   │ whole run                │
-  │ ~0.4 ms per keystroke    │   │ parallel; ~3 ms per keystroke │   │                          │
-  └──────────────────────────┘   └───────────────────────────────┘   └──────────────────────────┘
+        every file                      a few spans                     one warm instance
+┌──────────────────────────┐   ┌───────────────────────────────┐   ┌──────────────────────────┐
+│ syntax pass (syn)        │──▶│ typed pass (rust-analyzer)    │◀──│ shared: LSP ⇄ CLI socket │
+│ parse, resolve imports,  │   │ only findings marked "needs   │   │ or a helper kept for the │
+│ match rules              │   │ types"; batched per file,     │   │ whole run                │
+│ ~0.4 ms per keystroke    │   │ parallel; ~3 ms per keystroke │   │                          │
+└──────────────────────────┘   └───────────────────────────────┘   └──────────────────────────┘
 ```
 
 ## Why a hybrid
 
-| | syntax only | type-aware only | hybrid (`cargo squint`) |
-|---|---|---|---|
-| per keystroke | sub-millisecond | needs a warm analyzer | 0.4 ms syntax; 2–4 ms with types |
-| whole crate, cold | ~150 ms | seconds (build or load) | ~150 ms; types load only if a finding needs them |
-| `Cache::fetch` vs `Backend::fetch` | guesses by name | exact | exact, checked only where names are ambiguous |
-| a call through a type alias | missed | found | found |
-| peak memory, `sqlx-postgres` | 28 MB | 1.4 GB (rust-analyzer) | 28 MB; 1.3 GB for types, loaded once and shared |
+|                                    | syntax only     | type-aware only         | hybrid (`cargo squint`)                          |
+| ---------------------------------- | --------------- | ----------------------- | ------------------------------------------------ |
+| per keystroke                      | sub-millisecond | needs a warm analyzer   | 0.4 ms syntax; 2–4 ms with types                 |
+| whole crate, cold                  | ~150 ms         | seconds (build or load) | ~150 ms; types load only if a finding needs them |
+| `Cache::fetch` vs `Backend::fetch` | guesses by name | exact                   | exact, checked only where names are ambiguous    |
+| a call through a type alias        | missed          | found                   | found                                            |
+| peak memory, `sqlx-postgres`       | 28 MB           | 1.4 GB (rust-analyzer)  | 28 MB; 1.3 GB for types, loaded once and shared  |
 
 Measured on one machine (Apple Silicon, 12 threads) while building this; the numbers are reproducible with the tests below, not a benchmark suite. On `sqlx-postgres` (20k lines, ~200 dependencies): the syntax pass takes ~140 ms, a typed CLI run that loads rust-analyzer itself takes ~2.8 s, and the same run with the language server already open takes **0.16 s**. In the editor, a keystroke to updated typed diagnostics is ~3.3 ms.
 
@@ -90,11 +90,11 @@ help: rewrite, applied by `cargo squint --fix`
 
 `cargo squint daemon` keeps rust-analyzer warm without an editor, for every workspace on your machine at once. It loads a workspace the first time any `cargo squint` run asks about it and keeps it. All workspaces live in one rust-analyzer database, so what they have in common (the standard library, and dependencies at the same version and features) is loaded and analyzed once:
 
-| | memory |
-|---|---|
-| `project-rules` fixture alone | 540 MB |
+|                                               | memory   |
+| --------------------------------------------- | -------- |
+| `project-rules` fixture alone                 | 540 MB   |
 | …and `sqlx-postgres` added to the same daemon | 1,127 MB |
-| the two in separate processes | 1,828 MB |
+| the two in separate processes                 | 1,828 MB |
 
 A run that can't wait (`cargo squint json`, the agent hook) only uses a workspace the daemon has already loaded; asking about a new one starts its load, so the next run is typed. An explicit `--typed` waits for the load. A workspace whose `Cargo.lock` changes is reloaded. `cargo squint daemon --status` lists what's loaded. The daemon is `cargo-squint-ra` (Rust 1.98); the CLI starts it.
 
@@ -193,34 +193,34 @@ This is where the hybrid model shows. Without types, a symbol rule matches by na
 
 The built-in packs (`cargo-squint/rules/`) cover changes that are easy to miss across a dependency tree:
 
-| pack | checks |
-|---|---|
-| `upgrades`, `rand`, `ring`, `chrono` | API changes across crate versions (rand 0.8 → 0.10, ring 0.17, clap 4, tokio 1, …), sourced from each crate's changelog |
-| `std` | crates std now covers (`lazy_static` → `LazyLock`, `num_cpus` → `available_parallelism`, …) and deprecated std APIs |
+| pack                                     | checks                                                                                                                                                                                                    |
+| ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `upgrades`, `rand`, `ring`, `chrono`     | API changes across crate versions (rand 0.8 → 0.10, ring 0.17, clap 4, tokio 1, …), sourced from each crate's changelog                                                                                   |
+| `std`                                    | crates std now covers (`lazy_static` → `LazyLock`, `num_cpus` → `available_parallelism`, …) and deprecated std APIs                                                                                       |
 | `deprecated`, `ecosystem`, `maintenance` | unmaintained, archived, yanked or vulnerable dependencies and their successors: `deprecated` is hand-written, `ecosystem` is generated weekly by `modernize-ecosystem` from RustSec, crates.io and GitHub |
-| `edition`, `features` | edition migrations, and `#![feature]` gates for features that are now stable |
-| `rusty`, `walk` | newer idioms by Rust release (let-else, inline format args, `is_some_and`, …), one plan per release band |
+| `edition`, `features`                    | edition migrations, and `#![feature]` gates for features that are now stable                                                                                                                              |
+| `rusty`, `walk`                          | newer idioms by Rust release (let-else, inline format args, `is_some_and`, …), one plan per release band                                                                                                  |
 
 A rule applies only when its crate is a dependency at a matching (locked) version and its replacement's `since_rust` is available; if your `rust-version` is too low, the finding says so. Every pack, how ecosystem status and successors are scored, and the full rewrite tables: [docs/RULES.md](docs/RULES.md). The research behind the idiom rules: [docs/RESEARCH.md](docs/RESEARCH.md) and [docs/ECOSYSTEM-STUDY.md](docs/ECOSYSTEM-STUDY.md).
 
 ## Rewrites
 
-| | applied by | examples |
-|---|---|---|
-| **safe** | `--fix` | inline format args, let-else, `matches!`, `mem::take`, `u32::max_value()` → `u32::MAX`, `trim_left` → `trim_start`, `try!` → `?`, stable `#![feature]` gates, `extern crate` |
-| **dangerous** | `--dangerous` | version bumps and their API migrations, std replacements, rewrites that syntax can't prove type-correct, and anything needing a newer Rust than your `rust-version` |
+|               | applied by    | examples                                                                                                                                                                     |
+| ------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **safe**      | `--fix`       | inline format args, let-else, `matches!`, `mem::take`, `u32::max_value()` → `u32::MAX`, `trim_left` → `trim_start`, `try!` → `?`, stable `#![feature]` gates, `extern crate` |
+| **dangerous** | `--dangerous` | version bumps and their API migrations, std replacements, rewrites that syntax can't prove type-correct, and anything needing a newer Rust than your `rust-version`          |
 
 Rewriting follows `cargo fix`: it refuses a dirty working tree (`--allow-dirty`, or `--allow-no-vcs` outside git), applies fixes in passes since one rewrite can expose another, runs rustfmt on files that were rustfmt-clean, and runs `cargo check` afterwards, reverting any file whose rewrites don't compile (`--no-verify` to skip). Rewrites are built from slices of your source, so comments inside a rewritten expression survive.
 
 ## Crates
 
-| crate | what |
-|---|---|
-| [`cargo-squint`](cargo-squint) | The `cargo squint` subcommand: the syntax pass, rule packs, `.squint` cascading, rewrites, and the client side of `--typed` (Rust 1.88) |
-| [`cargo-squint-ra`](cargo-squint-ra) | The typed pass on rust-analyzer's `ra_ap_*` crates: lazy loading, dependency-ordered warm-up, batched parallel queries, the shared socket, and the `--stdio` helper (Rust 1.98) |
-| [`cargo-squint-lsp`](cargo-squint-lsp) | Language server: incremental two-pass diagnostics, and the warm instance the CLI borrows (Rust 1.98) |
-| [`modernize-ecosystem`](modernize-ecosystem) | Generator for the ecosystem data: latest versions, maintenance status with evidence, successor forks |
-| [`squint-battery-pack`](squint-battery-pack) | Battery pack (`cargo bp add squint`): the replacement crates the built-in rules recommend, plus agent skills |
+| crate                                        | what                                                                                                                                                                            |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`cargo-squint`](cargo-squint)               | The `cargo squint` subcommand: the syntax pass, rule packs, `.squint` cascading, rewrites, and the client side of `--typed` (Rust 1.88)                                         |
+| [`cargo-squint-ra`](cargo-squint-ra)         | The typed pass on rust-analyzer's `ra_ap_*` crates: lazy loading, dependency-ordered warm-up, batched parallel queries, the shared socket, and the `--stdio` helper (Rust 1.98) |
+| [`cargo-squint-lsp`](cargo-squint-lsp)       | Language server: incremental two-pass diagnostics, and the warm instance the CLI borrows (Rust 1.98)                                                                            |
+| [`modernize-ecosystem`](modernize-ecosystem) | Generator for the ecosystem data: latest versions, maintenance status with evidence, successor forks                                                                            |
+| [`squint-battery-pack`](squint-battery-pack) | Battery pack (`cargo bp add squint`): the replacement crates the built-in rules recommend, plus agent skills                                                                    |
 
 ## Limitations
 
