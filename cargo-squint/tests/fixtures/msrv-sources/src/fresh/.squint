@@ -1,0 +1,2 @@
+# This folder already needs a newer Rust.
+msrv = "1.80"

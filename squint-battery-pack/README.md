@@ -18,6 +18,12 @@ cargo bp add squint     # add the modern replacements this pack curates
 
 Recipes for configuring it per folder with `.squint` files: <https://andygauge.github.io/cargo-squint/>.
 
+## For agents
+
+The pack is also a [Symposium](https://symposium.dev) plugin (`Symposium.toml`). Once Symposium enables it (it offers to when your project depends on the pack, or `symposium use squint-battery-pack`), every time your agent edits a Rust file it gets that file's `cargo squint` findings back as context: rule, message, and the fix when there is one. Clean files add nothing. Symposium installs `cargo-squint` for the hook. Run `cargo squint daemon` to have the findings checked against real types too.
+
+The agent skills (`skills/`) teach an agent to run a modernization pass plan by plan and to write new rules.
+
 ## What the pack adds
 
 | feature   | crates                     | replaces                       |

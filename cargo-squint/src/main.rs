@@ -1,3 +1,4 @@
+mod agent;
 mod config;
 mod ecosystem;
 mod fix;
@@ -12,7 +13,7 @@ mod rules;
 mod scan;
 
 use anyhow::Result;
-use clap::{Parser, ValueEnum};
+use clap::{Parser, Subcommand, ValueEnum};
 use rules::{Category, Level};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -20,7 +21,7 @@ use std::process::ExitCode;
 #[derive(Parser)]
 #[command(name = "cargo", bin_name = "cargo")]
 enum Cargo {
-    Squint(Args),
+    Squint(Cli),
 }
 
 /// Find code that the ecosystem has moved past, report it like rustc, and rewrite it
@@ -32,7 +33,59 @@ enum Cargo {
 /// it can (version bumps, std replacements, API migrations); it then runs `cargo check`
 /// and reverts files that no longer compile.
 #[derive(clap::Args)]
-#[command(version)]
+#[command(version, args_conflicts_with_subcommands = true)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+    #[command(flatten)]
+    args: Args,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// The report as JSON, for agents and tools: every finding with its fix, each fix edit
+    /// with exact positions, and which resolver checked types. Types are checked
+    /// automatically when a `cargo squint daemon` or cargo-squint-lsp is already warm
+    /// (`--typed` starts one if not; `--no-typed` skips them).
+    Json(Args),
+    /// Keep rust-analyzer warm for this workspace and serve typed checks to every
+    /// `cargo squint` run, editor or not. Runs in the foreground (starts cargo-squint-ra).
+    Daemon(DaemonArgs),
+    /// A PostToolUse hook for agents: after an edit to a Rust file, print that file's
+    /// findings as context for the agent (nothing if it's clean). Reads the hook event on
+    /// stdin. Always exits 0, so it never blocks the agent.
+    Hook(HookArgs),
+}
+
+#[derive(clap::Args)]
+struct DaemonArgs {
+    /// Path to Cargo.toml
+    #[arg(long, value_name = "PATH")]
+    manifest_path: Option<PathBuf>,
+    /// Say whether a daemon or cargo-squint-lsp is serving this workspace, and exit
+    /// (status 0 if one is, 1 if not)
+    #[arg(long)]
+    status: bool,
+}
+
+#[derive(clap::Args)]
+struct HookArgs {
+    /// The hook's input and output format: Symposium's (for any agent it drives) or
+    /// Claude Code's own
+    #[arg(long, value_enum, default_value_t = HookFormat::Symposium)]
+    format: HookFormat,
+    /// Report findings at or above this level
+    #[arg(long, value_enum, default_value_t = Level::Warn, value_name = "LEVEL")]
+    min_level: Level,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum HookFormat {
+    Symposium,
+    Claude,
+}
+
+#[derive(clap::Args)]
 struct Args {
     /// Path to Cargo.toml
     #[arg(long, value_name = "PATH")]
@@ -86,11 +139,15 @@ struct Args {
     /// Exit with status 2 if any finding is at or above this level (CI: `--fail-on warn`)
     #[arg(long, value_enum, default_value_t = Level::Deny, value_name = "LEVEL")]
     fail_on: Level,
-    /// Check method and symbol rules against real types: asks a running
-    /// cargo-squint-lsp for this workspace, else starts cargo-squint-ra
+    /// Check method and symbol rules against real types: asks a running `cargo squint
+    /// daemon` or cargo-squint-lsp for this workspace, else starts cargo-squint-ra
     /// (`cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-ra`, which needs Rust 1.98)
     #[arg(long)]
     typed: bool,
+    /// Never check types, even when a daemon or language server is warm (`json` uses one
+    /// automatically)
+    #[arg(long, conflicts_with = "typed")]
+    no_typed: bool,
     /// Print the rule database and exit
     #[arg(long)]
     list_rules: bool,
@@ -109,8 +166,17 @@ enum Format {
 }
 
 fn main() -> ExitCode {
-    let Cargo::Squint(args) = Cargo::parse();
-    match run(args) {
+    let Cargo::Squint(cli) = Cargo::parse();
+    let result = match cli.command {
+        None => run(cli.args, false),
+        Some(Command::Json(mut args)) => {
+            args.format = Format::Json;
+            run(args, true)
+        }
+        Some(Command::Daemon(d)) => agent::daemon(d.manifest_path.as_deref(), d.status),
+        Some(Command::Hook(h)) => Ok(agent::hook(matches!(h.format, HookFormat::Claude), h.min_level)),
+    };
+    match result {
         Ok(code) => code,
         Err(e) => {
             eprintln!("error: {e:#}");
@@ -119,7 +185,9 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(args: Args) -> Result<ExitCode> {
+/// The report (and fixes). With `auto_typed`, a warm daemon or language server checks
+/// types without being asked (what `cargo squint json` does).
+fn run(args: Args, auto_typed: bool) -> Result<ExitCode> {
     let mut rules = if args.no_builtin_rules { Vec::new() } else { rules::builtin()? };
     for path in &args.extra_rules {
         rules::merge(&mut rules, rules::load_file(path)?);
@@ -166,7 +234,14 @@ fn run(args: Args) -> Result<ExitCode> {
 
     let rustc = project::rustc_version();
     let eco = ecosystem::load(args.ecosystem.as_deref())?;
-    let typed = args.typed.then(|| remote::Remote::new(&ws.root, remote::find_helper()));
+    let typed = if args.typed {
+        Some(remote::Remote::new(&ws.root, remote::find_helper()))
+    } else if auto_typed && !args.no_typed && remote::probe(&ws.root) {
+        // Only borrow an instance that's already warm: never wait for a cold one.
+        Some(remote::Remote::new(&ws.root, None))
+    } else {
+        None
+    };
     if typed.as_ref().is_some_and(|r| !r.available()) {
         anyhow::bail!(
             "--typed needs a running cargo-squint-lsp for this workspace, or cargo-squint-ra \
@@ -228,7 +303,7 @@ fn run(args: Args) -> Result<ExitCode> {
     let reports = fresh()?;
     if let Some(resolver) = &typed {
         match resolver.via.get() {
-            remote::Via::LanguageServer => eprintln!("types checked by the running cargo-squint-lsp"),
+            remote::Via::LanguageServer => eprintln!("types checked by a running cargo squint daemon or cargo-squint-lsp"),
             remote::Via::Helper => eprintln!("types checked by cargo-squint-ra"),
             remote::Via::Nothing => {}
         }
@@ -241,7 +316,14 @@ fn run(args: Args) -> Result<ExitCode> {
                 println!("ecosystem data from {}; refresh with `cargo run -p modernize-ecosystem` or pass --ecosystem FILE", eco.generated);
             }
         }
-        Format::Json => report::json(&reports, &unanalyzed),
+        Format::Json => {
+            let typed = match typed.as_ref().map(|r| r.via.get()) {
+                Some(remote::Via::LanguageServer) => "shared",
+                Some(remote::Via::Helper) => "helper",
+                _ => "off",
+            };
+            report::json(&reports, &unanalyzed, typed)
+        }
     }
     let failed = reports.iter().flat_map(|r| &r.findings).any(|f| args.fail_on != Level::Off && f.level >= args.fail_on);
     Ok(if failed { ExitCode::from(2) } else { ExitCode::SUCCESS })

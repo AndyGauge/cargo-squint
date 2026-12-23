@@ -1,0 +1,2 @@
+# Clippy's msrv wins over rust-version, for Clippy and for cargo squint.
+msrv = "1.70"

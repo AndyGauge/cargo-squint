@@ -317,7 +317,7 @@ pub fn availability(
     }
     let note = match msrv {
         Some(m) if m < &need => Some(format!(
-            "needs rust-version >= {since} (crate declares {msrv_str})"
+            "needs rust-version >= {since} (MSRV {msrv_str})"
         )),
         _ => None,
     };
@@ -502,7 +502,7 @@ impl Rule {
                 since,
                 rustc,
                 pkg.rust_version.as_ref(),
-                &pkg.rust_version_str(),
+                &pkg.msrv_label(),
             ),
             None => Some(Applies {
                 note: None,

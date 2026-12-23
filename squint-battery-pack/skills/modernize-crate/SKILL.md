@@ -10,7 +10,7 @@ description: Bring an existing Rust crate up to date (dependency upgrade plans, 
 ## 1. Survey
 
 ```sh
-cargo squint --format json > modernize.json
+cargo squint json > modernize.json
 ```
 
 Each finding has a `level`: `deny`/`warn` are worth acting on; `suggest` is an opinion, so adopt it only where it reads better and don't churn a codebase for it. `cargo squint --explain <rule>` shows the rationale and real before/after code. Findings are grouped by `plan` (e.g. `"rand → 0.10"`, `"Now in std"`, `"Unmaintained crates"`). A finding with a non-null `fix` is mechanical. A finding with only `suggestion`/`message` needs judgment. A `note` mentioning `rust-version` means the replacement needs a higher MSRV. **Ask before raising `rust-version`.** It is a compatibility promise to downstream users.

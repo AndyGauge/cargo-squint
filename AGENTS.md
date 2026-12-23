@@ -26,7 +26,8 @@ modernize/                              # workspace root
     src/repair.rs                       # patch old syntax (bare Fn(), anonymous params, await ident) so syn can parse it
     src/resolve.rs                      # Resolver trait + refine(): confirm/drop method and symbol findings;
                                         #   with Context.typed, they skip the name/import gate as `unconfirmed`
-    src/remote.rs                       # reach a resolver from the CLI: LSP socket, else `cargo-squint-ra --stdio`
+    src/remote.rs                       # reach a resolver from the CLI: LSP socket, the user's daemon, else `--stdio`
+    src/agent.rs                        # `cargo squint daemon` (start/status) and `cargo squint hook` (PostToolUse)
     src/fix.rs                          # apply fixes in passes, cargo check verification, revert
     src/report.rs                       # human / plans / json output, --explain
     rules/*.toml                        # built-in rule packs (std, rand, ring, chrono, upgrades, deprecated, edition, rusty, walk, maintenance, ecosystem, features)
@@ -35,7 +36,8 @@ modernize/                              # workspace root
 
   cargo-squint-ra/                   # type-aware Resolver on rust-analyzer (ra_ap_* =0.0.373, needs Rust 1.98)
     src/lib.rs                          # RaResolver: load, prepare (parallel def maps/impls), resolve queries per file
-    src/shared.rs                       # one warm rust-analyzer per workspace: Unix socket server/client
+    src/shared.rs                       # Unix socket servers: per-workspace (LSP) and the user's daemon
+                                        #   (RaResolver::add_workspace: many workspaces, one db, shared crates)
     src/main.rs                         # cargo-squint-ra [DIR]: typed scan, refine (asks a running LSP first)
     tests/decoys.rs                     # checks every `// expect:` line in tests/fixtures/decoys
 
@@ -57,6 +59,7 @@ modernize/                              # workspace root
     examples/
     skills/modernize-crate/SKILL.md     # agent skill: drive a modernization pass
     skills/writing-squint-rules/SKILL.md  # agent skill: add a new TOML rule
+    Symposium.toml                      # Symposium plugin: installs cargo-squint, PostToolUse hook `cargo squint hook`
 
   .agents/skills/                       # agent skills (mirrored from battery-pack)
     application-errors/, error-handling-basics/, find-crate-source/,
@@ -165,6 +168,7 @@ See `squint-battery-pack/skills/modernize-crate/SKILL.md` for the full skill.
 ## Conventions and gotchas
 
 - **Edition 2024, rust-version 1.88** for the workspace. `cargo-squint-ra` and `cargo-squint-lsp` need 1.98 (the `ra_ap_*` crates) and declare it themselves; keep rust-analyzer out of the other crates so they keep 1.88. Don't raise `rust-version` without asking — it's a compatibility promise to downstream users, and a raise is a semver bump.
+- **MSRV**: rules are judged against, most specific first, `msrv` in a `.squint` (cascades per folder), Clippy's `msrv` (`clippy.toml`/`.clippy.toml`, Clippy's lookup: `$CLIPPY_CONF_DIR`, else the crate folder and parents), then `rust-version`. `Package::rust_version` is that effective value, `Package::msrv_from` where it came from.
 - **No type information by default**: method and symbol rules match by name, gated by imports and version. `cargo squint --typed` (or the LSP) checks them against real types through `cargo-squint-ra`; pattern detectors stay syntactic — they can't tell `Option::map_or` from another type's `map_or`, which is why they're opinions.
 - **No glob-import resolution**: paths are resolved through explicit `use` imports only.
 - **Macro bodies**: only expression-list or statement macros are scanned (e.g. `println!`, `vec!`, `assert!`). Bodies like `lazy_static! { static ref … }` aren't scanned.

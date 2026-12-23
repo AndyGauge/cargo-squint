@@ -62,7 +62,7 @@ Other fields: `names` (method/macro/attribute names), `requires_import` (method 
 - Prefer `path` rules over `method` rules. Method rules can't see types without `--typed`, so always add `requires_import`, and `owner` so typed runs can check them. For a project's own API, prefer `symbol` rules.
 - Only add `rename` when swapping the identifier is the whole change. Signature changes get a `suggestion`.
 - Opinions ("this reads better") get `category = "rusty"`, which defaults to `suggest`. Use `warn` only when the old form is deprecated or wrong.
-- Gate on `since_rust`. For APIs still in beta, rules fire with a beta note and are capped at `suggest`.
+- Gate on `since_rust`. It's checked against the effective MSRV: a `.squint` `msrv`, else Clippy's `msrv` (clippy.toml), else `rust-version`. For APIs still in beta, rules fire with a beta note and are capped at `suggest`.
 - For a `.squint` how-to, add a recipe to `site/content/recipes/`: it's a test (`cargo test -p cargo-squint-ra --test recipes`), so its `# findings` block must match the tool exactly.
 - Add the old pattern to `tests/fixtures/legacy` or `rusty-2019`, and the new one to `tests/fixtures/modern` or `rusty-2026`, which must stay finding-free.
 - Validate on real code before shipping: run against a few large crates and check that the hits are genuine.

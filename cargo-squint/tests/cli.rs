@@ -534,3 +534,87 @@ fn old_syntax_is_patched_so_the_file_is_still_scanned() {
     modernize(&dir, &["--dangerous", "--allow-no-vcs", "--no-verify"]);
     assert_eq!(read(&dir, "src/lib.rs"), before);
 }
+
+#[test]
+fn json_command_has_exact_edit_positions_and_says_how_types_were_checked() {
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-squint"))
+        .args(["squint", "json", "--no-typed", "--manifest-path"])
+        .arg(fixture("project-rules/Cargo.toml"))
+        .output()
+        .unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["typed"], "off");
+    let seqcst = v["packages"][0]["findings"].as_array().unwrap().iter().find(|f| f["rule"] == "shop/seqcst").unwrap();
+    let edit = &seqcst["fix"]["edits"][0];
+    assert_eq!((edit["old"].as_str(), edit["new"].as_str()), (Some("Relaxed"), Some("SeqCst")));
+    let text = read(&fixture("project-rules"), "src/lib.rs");
+    let (start, end) = (edit["start_byte"].as_u64().unwrap() as usize, edit["end_byte"].as_u64().unwrap() as usize);
+    assert_eq!(&text[start..end], "Relaxed", "byte offsets point at the old text");
+    assert_eq!(edit["start"]["line"], seqcst["line"]);
+    let line = text.lines().nth(edit["start"]["line"].as_u64().unwrap() as usize - 1).unwrap();
+    let col = edit["start"]["column"].as_u64().unwrap() as usize - 1;
+    assert!(line.chars().skip(col).collect::<String>().starts_with("Relaxed"), "line/column point at the old text");
+}
+
+#[test]
+fn hook_reports_an_edited_files_findings_and_nothing_else() {
+    let hook = |format: &str, event: String| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_cargo-squint"))
+            .args(["squint", "hook", "--format", format])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write;
+        child.stdin.take().unwrap().write_all(event.as_bytes()).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "a hook never fails the agent");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let lib = fixture("project-rules/src/lib.rs");
+    let symposium = |file: &Path| format!(r#"{{"PostToolUse":{{"tool_name":"Edit","tool_input":{{"file_path":{:?}}},"cwd":"/"}}}}"#, file);
+
+    let out: Value = serde_json::from_str(&hook("symposium", symposium(&lib))).unwrap();
+    let context = out["PostToolUse"]["additionalContext"].as_str().unwrap();
+    assert!(context.contains("shop/seqcst") && context.contains("`Relaxed` → `SeqCst`"), "{context}");
+
+    let claude = format!(r#"{{"hook_event_name":"PostToolUse","tool_name":"Write","tool_input":{{"file_path":{:?}}}}}"#, lib);
+    let out: Value = serde_json::from_str(&hook("claude", claude)).unwrap();
+    assert_eq!(out["hookSpecificOutput"]["hookEventName"], "PostToolUse");
+    assert!(out["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains("shop/fetch"));
+
+    // Not Rust, or a clean file: say nothing.
+    assert_eq!(hook("symposium", symposium(&fixture("project-rules/Cargo.toml"))), "");
+    assert_eq!(hook("symposium", symposium(&fixture("project-rules/src/store.rs"))), "");
+    // Garbage in: still nothing, still exit 0.
+    assert_eq!(hook("symposium", "not json".into()), "");
+}
+
+#[test]
+fn msrv_comes_from_squint_then_clippy_then_cargo_toml() {
+    let v = run_json(&fixture("msrv-sources/Cargo.toml"), &[]);
+    let pkg = &v["packages"][0];
+    // clippy.toml's msrv (1.70) wins over Cargo.toml's rust-version (1.80), as for Clippy.
+    assert_eq!(pkg["msrv"], "1.70, from clippy.toml");
+    let finding = |file: &str| {
+        pkg["findings"].as_array().unwrap().iter().find(|f| f["rule"] == "rusty/io-error-other" && f["file"] == file).unwrap().clone()
+    };
+    let old = finding("src/lib.rs");
+    let note = old["note"].as_str().unwrap();
+    assert!(note.contains("1.74") && note.contains("1.70, from clippy.toml"), "{note}");
+    assert_eq!(old["fix"]["dangerous"], true, "a fix needing a newer Rust than the MSRV is dangerous");
+    // src/fresh/.squint sets msrv = "1.80": that folder can take the fix as is.
+    let fresh = finding("src/fresh/mod.rs");
+    assert!(fresh["note"].is_null(), "{fresh}");
+    assert_eq!(fresh["fix"]["dangerous"], false);
+}
+
+#[test]
+fn a_bad_msrv_in_squint_is_an_error() {
+    let dir = copy_fixture("msrv-sources");
+    std::fs::write(dir.join("src/fresh/.squint"), "msrv = \"soon\"\n").unwrap();
+    let out = modernize(&dir, &["--format", "json"]);
+    assert!(!out.status.success());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains(".squint") && err.contains("isn't a Rust version"), "{err}");
+}

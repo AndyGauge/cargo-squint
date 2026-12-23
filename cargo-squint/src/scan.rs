@@ -107,6 +107,8 @@ pub struct PackageReport {
     pub version: String,
     pub edition: u16,
     pub rust_version: String,
+    /// The MSRV rules were judged against and where it's set (Cargo.toml, clippy.toml).
+    pub msrv: String,
     pub findings: Vec<Finding>,
     pub coverage: Coverage,
 }
@@ -195,6 +197,7 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
     let root_map = root_map(pkg);
     let mut hits = manifest_hits(pkg, &active);
     hits.extend(ecosystem_hits(pkg, cx, &active));
+    let mut all = findings(hits, &active, pkg, cx);
     let mut coverage = Coverage::default();
     let rel = |file: &Path| file.strip_prefix(cx.ws_root).unwrap_or(file).to_path_buf();
     for file in source_files(&pkg.root) {
@@ -206,12 +209,22 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
                 continue;
             }
         };
-        match scan_text(&active, &root_map, pkg, cx, &file, &text) {
+        // A `.squint` may set another MSRV for this file's folder: judge the file by it.
+        let (msrv_pkg, msrv_active);
+        let (file_pkg, file_active) = match msrv_override(pkg, cx, &file) {
+            Some(p) => {
+                msrv_pkg = p;
+                msrv_active = active_rules(&msrv_pkg, cx);
+                (&msrv_pkg, msrv_active.as_slice())
+            }
+            None => (pkg, active.as_slice()),
+        };
+        match scan_text(file_active, &root_map, file_pkg, cx, &file, &text) {
             Ok((more, repaired)) => {
                 if repaired {
                     coverage.repaired.push(rel(&file));
                 }
-                hits.extend(more);
+                all.extend(findings(more, file_active, file_pkg, cx));
             }
             Err(error) => {
                 eprintln!("warning: skipping {}:{error}", file.display());
@@ -228,9 +241,20 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
         version: pkg.version.clone(),
         edition: pkg.edition,
         rust_version: pkg.rust_version_str(),
-        findings: findings(hits, &active, pkg, cx),
+        msrv: pkg.msrv_label(),
+        findings: all,
         coverage,
     })
+}
+
+/// `pkg` as judged by the `msrv` a `.squint` sets for `file`, if it differs.
+fn msrv_override(pkg: &Package, cx: &Context, file: &Path) -> Option<Package> {
+    let (msrv, dir) = cx.config.msrv(file)?;
+    if pkg.rust_version.as_ref() == Some(&msrv) && matches!(pkg.msrv_from, crate::project::MsrvSource::Squint(_)) {
+        return None;
+    }
+    let dir = dir.strip_prefix(cx.ws_root).map(Path::to_path_buf).unwrap_or(dir);
+    Some(pkg.with_msrv(msrv, crate::project::MsrvSource::Squint(dir)))
 }
 
 /// Scan one source file of `pkg` from `text` (e.g. an editor's unsaved buffer) instead of
@@ -239,6 +263,8 @@ pub fn analyze(pkg: &Package, cx: &Context) -> Result<PackageReport> {
 /// `Err` says why the file couldn't be parsed at all.
 #[allow(dead_code)] // library API (the language server); unused by the CLI binary
 pub fn analyze_source(pkg: &Package, cx: &Context, file: &Path, text: &str) -> Result<Vec<Finding>, String> {
+    let overridden = msrv_override(pkg, cx, file);
+    let pkg = overridden.as_ref().unwrap_or(pkg);
     let active = active_rules(pkg, cx);
     let (hits, _) = scan_text(&active, &root_map(pkg), pkg, cx, file, text)?;
     Ok(findings(hits, &active, pkg, cx))
@@ -386,6 +412,7 @@ pub fn scan_source(
         workspace_manifest: PathBuf::new(),
         edition: 2024,
         rust_version: None,
+        msrv_from: crate::project::MsrvSource::None,
         deps: Vec::new(),
     };
     let ecosystem = Ecosystem::default();
@@ -1412,7 +1439,7 @@ impl<'a> Scanner<'a> {
             }
             Ok(())
         });
-        let msrv_str = self.pkg.rust_version_str();
+        let msrv_str = self.pkg.msrv_label();
         let stable: Vec<(String, Span, String, &str, rules::Applies)> = names
             .iter()
             .filter_map(|(name, span)| {

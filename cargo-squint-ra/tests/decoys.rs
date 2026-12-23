@@ -90,3 +90,54 @@ fn unknown_files_and_empty_batches_are_unknown() {
     let q = cargo_squint::resolve::Query { file: fixture().join("src/new_file.rs"), line: 1, column: 1 };
     assert_eq!(ra.resolve(&[q]), vec![cargo_squint::resolve::Resolution::Unknown]);
 }
+
+/// Two workspaces in one resolver share the sysroot (and any identical crates) instead of
+/// loading their own, and queries in each still resolve.
+#[test]
+fn workspaces_share_one_database() {
+    use cargo_squint::resolve::{Query, Resolution};
+    let other = Path::new(env!("CARGO_MANIFEST_DIR")).join("../cargo-squint/tests/fixtures/project-rules");
+    let other = other.canonicalize().unwrap();
+
+    let alone = RaResolver::load(&other, &Options::default()).unwrap();
+    let (other_crates, _) = alone.crate_counts("core");
+    drop(alone);
+
+    let t = std::time::Instant::now();
+    let mut ra = RaResolver::load(&fixture(), &Options::default()).unwrap();
+    let first = t.elapsed();
+    let (decoy_crates, cores) = ra.crate_counts("core");
+    assert_eq!(cores, 1);
+    let t = std::time::Instant::now();
+    ra.add_workspace(&other).unwrap();
+    let second = t.elapsed();
+    let (shared, cores) = ra.crate_counts("core");
+    println!(
+        "decoys alone: {decoy_crates} crates; project-rules alone: {other_crates}; together: {shared} \
+         (load {first:?}, add {second:?})"
+    );
+    assert_eq!(cores, 1, "one `core` for both workspaces");
+    assert!(shared < decoy_crates + other_crates, "shared crates are merged, not duplicated");
+    assert_eq!(ra.workspaces().count(), 2);
+
+    // A query in each workspace: rand's `gen` in the decoys, `AtomicBool::store` in the other.
+    let decoys = std::fs::read_to_string(fixture().join("src/main.rs")).unwrap();
+    let line = decoys.lines().position(|l| l.contains("let a: u32 = rng.gen();")).unwrap();
+    let col = decoys.lines().nth(line).unwrap().find("gen()").unwrap() + 1;
+    let lib = std::fs::read_to_string(other.join("src/lib.rs")).unwrap();
+    let store = lib.lines().position(|l| l.contains("READY.store(true, Ordering::Relaxed)")).unwrap();
+    let store_col = lib.lines().nth(store).unwrap().find("store").unwrap() + 1;
+    let answers = cargo_squint::resolve::Resolver::resolve(
+        &ra,
+        &[
+            Query { file: fixture().canonicalize().unwrap().join("src/main.rs"), line: line + 1, column: col },
+            Query { file: other.join("src/lib.rs"), line: store + 1, column: store_col },
+        ],
+    );
+    let owner_paths = |r: &Resolution| match r {
+        Resolution::Function { owners, .. } => owners.iter().filter_map(|o| o.path.clone()).collect::<Vec<_>>(),
+        _ => vec![],
+    };
+    assert!(owner_paths(&answers[0]).iter().any(|p| p.ends_with("Rng")), "{:?}", answers[0]);
+    assert!(owner_paths(&answers[1]).iter().any(|p| p == "core::sync::atomic::AtomicBool"), "{:?}", answers[1]);
+}

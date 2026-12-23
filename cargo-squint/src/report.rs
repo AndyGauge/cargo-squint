@@ -101,7 +101,7 @@ pub fn plans(reports: &[PackageReport], rustc: Option<&semver::Version>, unanaly
             "{} {} {}",
             st.bold("cargo squint:"),
             st.bold(format!("{} v{}", r.name, r.version)),
-            st.dim(format!("(edition {}, rust-version {}{toolchain})", r.edition, r.rust_version))
+            st.dim(format!("(edition {}, MSRV {}{toolchain})", r.edition, r.msrv))
         );
         if r.findings.is_empty() {
             println!("  {} nothing to modernize\n", st.green("✓"));
@@ -295,7 +295,9 @@ pub fn rustc(reports: &[PackageReport], unanalyzed: &[String]) {
     println!("{}", st.dim(coverage_line(reports, unanalyzed)));
 }
 
-pub fn json(reports: &[PackageReport], unanalyzed: &[String]) {
+/// `typed` says what checked types: `shared` (a daemon or language server), `helper`, or `off`.
+pub fn json(reports: &[PackageReport], unanalyzed: &[String], typed: &str) {
+    let mut texts: std::collections::HashMap<std::path::PathBuf, String> = std::collections::HashMap::new();
     let packages: Vec<_> = reports
         .iter()
         .map(|r| {
@@ -321,7 +323,7 @@ pub fn json(reports: &[PackageReport], unanalyzed: &[String]) {
                         "end_column": f.end_column,
                         "fix": f.fix.as_ref().map(|fix| json!({
                             "dangerous": fix.dangerous,
-                            "edits": fix.edits.iter().map(|e| json!({ "file": e.path, "old": e.old, "new": e.new })).collect::<Vec<_>>(),
+                            "edits": fix.edits.iter().map(|e| edit_json(e, &mut texts)).collect::<Vec<_>>(),
                         })),
                     })
                 })
@@ -331,6 +333,7 @@ pub fn json(reports: &[PackageReport], unanalyzed: &[String]) {
                 "version": r.version,
                 "edition": r.edition,
                 "rust_version": r.rust_version,
+                "msrv": r.msrv,
                 "coverage": coverage_json(&Totals::of(std::slice::from_ref(r)), &r.coverage.skipped, &r.coverage.repaired),
                 "findings": findings,
             })
@@ -340,7 +343,27 @@ pub fn json(reports: &[PackageReport], unanalyzed: &[String]) {
     let all_repaired: Vec<_> = reports.iter().flat_map(|r| r.coverage.repaired.iter().cloned()).collect();
     let mut coverage = coverage_json(&Totals::of(reports), &all_skipped, &all_repaired);
     coverage["unanalyzed_crates"] = json!(unanalyzed);
-    println!("{}", serde_json::to_string_pretty(&json!({ "packages": packages, "coverage": coverage })).unwrap());
+    println!("{}", serde_json::to_string_pretty(&json!({ "typed": typed, "packages": packages, "coverage": coverage })).unwrap());
+}
+
+/// A fix edit with exact positions: 1-based line and char column (as findings report
+/// them), plus byte offsets, so an agent can apply it without searching for `old`.
+fn edit_json(e: &crate::scan::Edit, texts: &mut std::collections::HashMap<std::path::PathBuf, String>) -> serde_json::Value {
+    let text = texts.entry(e.path.clone()).or_insert_with(|| std::fs::read_to_string(&e.path).unwrap_or_default());
+    let at = |byte: usize| {
+        let before = &text[..byte.min(text.len())];
+        let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+        json!({ "line": before.matches('\n').count() + 1, "column": before[line_start..].chars().count() + 1 })
+    };
+    json!({
+        "file": e.path,
+        "old": e.old,
+        "new": e.new,
+        "start": at(e.start),
+        "end": at(e.end),
+        "start_byte": e.start,
+        "end_byte": e.end,
+    })
 }
 
 fn coverage_json(t: &Totals, skipped: &[crate::scan::SkippedFile], repaired: &[std::path::PathBuf]) -> serde_json::Value {

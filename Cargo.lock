@@ -409,7 +409,7 @@ dependencies = [
 
 [[package]]
 name = "cargo-squint"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -444,7 +444,9 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cargo-squint",
+ "crossbeam-channel",
  "ra_ap_hir",
+ "ra_ap_hir_expand",
  "ra_ap_hir_ty",
  "ra_ap_ide_db",
  "ra_ap_load-cargo",
@@ -453,6 +455,7 @@ dependencies = [
  "ra_ap_project_model",
  "ra_ap_syntax",
  "ra_ap_vfs",
+ "ra_ap_vfs-notify",
  "serde",
  "serde_json",
 ]
@@ -4323,7 +4326,7 @@ dependencies = [
 
 [[package]]
 name = "squint-battery-pack"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "battery-pack",
