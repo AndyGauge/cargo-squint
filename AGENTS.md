@@ -10,6 +10,7 @@ modernize/                              # workspace root
   Cargo.lock
   README.md
   AGENTS.md                             # this file
+  docs/RULES.md                         # built-in packs, ecosystem data scoring, rewrite tables (moved from README)
   docs/RESEARCH.md                      # 2019-vs-2026 study of 8 long-lived projects
 
   cargo-squint/                      # the `cargo squint` subcommand (lib + binary)

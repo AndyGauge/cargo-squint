@@ -1,47 +1,61 @@
-# modernize
+# cargo squint
 
-Ecosystem-wide modernization for Rust crates. Clippy tells you about your code; `cargo squint` tells you where the ecosystem has moved on. It works like an ESLint rule set: `warn`/`deny` for things you should act on, and `suggest` for opinions ("here's a newer way to be Rusty") that you're free to ignore.
+A Rust linter that's as fast as a syntax check and as precise as a type check, by doing each only where it pays.
+
+Most linters pick one model. Syntactic tools parse each file and match patterns: milliseconds per file, but they can't tell `Option::map_or` from your own type's `map_or`. Type-aware tools (Clippy, rust-analyzer diagnostics) know exactly what every call resolves to, but they need a compiled or fully analyzed crate first: seconds to minutes, and gigabytes of memory.
+
+`cargo squint` is a hybrid. Every file goes through a fast syntactic pass. Only the handful of findings that need types to be sure are sent to rust-analyzer, which answers from a warm, shared instance, so the type-aware part costs milliseconds per edit instead of seconds per run.
 
 ```
-▸ rand → 0.10  12 finding(s), 8 auto-fixable
-  Cargo.toml:10:1  rand/upgrade
-    │ rand = "0.8.5"
-    = fix: 0.8.5 → 0.10
-    = note: needs rust-version >= 1.85 (crate declares 1.70)
-  src/main.rs:28:25  rand/thread_rng
-    `rand::thread_rng()` was renamed `rand::rng()` and removed from the prelude (0.9).
-    = fix: thread_rng → rng
-▸ Now in std  7 finding(s)
-  src/main.rs:19:1  std/lazy_static
-    `lazy_static!` is replaced by `std::sync::LazyLock` (Rust 1.80).
-  src/main.rs:24:15  std/num_cpus
-    `num_cpus::get()` → `std::thread::available_parallelism()` (Rust 1.59).
+          every file                      a few spans                     one warm instance
+  ┌──────────────────────────┐   ┌───────────────────────────────┐   ┌──────────────────────────┐
+  │ syntax pass (syn)        │──▶│ typed pass (rust-analyzer)    │◀──│ shared: LSP ⇄ CLI socket │
+  │ parse, resolve imports,  │   │ only findings marked "needs   │   │ or a helper kept for the │
+  │ match rules              │   │ types"; batched per file,     │   │ whole run                │
+  │ ~0.4 ms per keystroke    │   │ parallel; ~3 ms per keystroke │   │                          │
+  └──────────────────────────┘   └───────────────────────────────┘   └──────────────────────────┘
 ```
 
-| crate | what |
-|---|---|
-| [`cargo-squint`](cargo-squint) | The `cargo squint` subcommand: static analysis with `syn`, import-aware path resolution, and TOML rule packs |
-| [`modernize-ecosystem`](modernize-ecosystem) | Generator for `rules/ecosystem.toml`: latest versions, maintenance status with evidence, and successor forks (RustSec, crates.io, GitHub) |
-| [`squint-battery-pack`](squint-battery-pack) | Battery pack: the modern replacement crates, plus agent skills for running a modernization pass and writing rules |
+## Why a hybrid
+
+| | syntax only | type-aware only | hybrid (`cargo squint`) |
+|---|---|---|---|
+| per keystroke | sub-millisecond | needs a warm analyzer | 0.4 ms syntax; 2–4 ms with types |
+| whole crate, cold | ~150 ms | seconds (build or load) | ~150 ms; types load only if a finding needs them |
+| `Cache::fetch` vs `Backend::fetch` | guesses by name | exact | exact, checked only where names are ambiguous |
+| a call through a type alias | missed | found | found |
+| memory | small | large | small, plus one shared analyzer when typed |
+
+Measured on one machine (Apple Silicon, 12 threads) while building this; the numbers are reproducible with the tests below, not a benchmark suite. On `sqlx-postgres` (20k lines, ~200 dependencies): the syntax pass takes ~140 ms, a typed CLI run that loads rust-analyzer itself takes ~2.8 s, and the same run with the language server already open takes **0.16 s**. In the editor, a keystroke to updated typed diagnostics is ~3.3 ms.
+
+### How the typed pass stays cheap
+
+- **Lazy.** The syntax pass marks findings that need types (`resolve_at` positions). No marks, no rust-analyzer: most runs never load it.
+- **Narrow.** rust-analyzer answers only at those positions, never for the whole crate. Queries are batched per file and answered on parallel database snapshots.
+- **Warm-up in dependency order.** Name resolution for the queried crates and their dependencies is built on a work queue as soon as each crate's dependencies are done, with impl tables off the critical path. The floor is `core`'s own name resolution (~0.75 s), paid once per process.
+- **Shared.** The language server keeps rust-analyzer warm and answers other processes over a private Unix socket, so `cargo squint --typed` borrows it instead of loading a second copy. With no server running, the CLI starts one helper (`cargo-squint-ra --stdio`) and keeps it for every pass of `--fix`.
+- **Incremental.** In the editor, each edit updates rust-analyzer's database; only bodies that changed are re-inferred. Bursts of edits are applied together, and only the newest request per file is answered.
+
+### Why it's sound
+
+The typed pass only ever removes findings it can disprove, or confirms ones the syntax pass couldn't prove on its own. A finding the analyzer can't settle stays exactly as the syntax pass reported it. Findings that exist only because types might confirm them (a call in a file that never names the trait) are dropped unless they are confirmed. So `--typed` is never noisier than a plain run, and a missing or failing analyzer degrades to the syntax result, not to wrong answers.
 
 ## Usage
-
-`cargo squint` reports like rustc and rewrites like rustfmt:
 
 ```sh
 cargo install --locked cargo-squint
 cargo squint                       # rustc-style diagnostics with suggested rewrites
+cargo squint --typed               # settle method and symbol rules with real types
 cargo squint --diff                # preview the safe rewrites as a diff (exit 1 if any)
 cargo squint --fix                 # apply safe, behavior-preserving rewrites
-cargo squint --dangerous           # modernize everything it can, then `cargo check` and revert what broke
+cargo squint --dangerous           # apply everything it can, then `cargo check` and revert what broke
 cargo squint --only rand --dangerous   # one plan at a time
-cargo squint --format plans        # grouped by upgrade plan instead of rustc-style
+cargo squint --format plans        # grouped by plan instead of rustc-style
 cargo squint --category rusty      # upgrade | std | deprecated | edition | idiom | rusty
 cargo squint --min-level warn      # hide opinions
 cargo squint --fail-on warn        # CI: exit 2 on warn or deny (default: deny only)
 cargo squint --explain rusty/let-else   # rationale + real-world before/after
 cargo squint --format json         # for tools and agents
-cargo squint --typed               # check method and symbol rules against real types (see below)
 cargo squint --list-rules
 ```
 
@@ -62,30 +76,23 @@ help: rewrite, applied by `cargo squint --fix`
    |
 ```
 
-### Two tiers of rewrites
+`--typed` needs rust-analyzer: a running `cargo-squint-lsp` for the workspace, or the helper (`cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-ra`; needs Rust 1.98). The CLI itself builds on Rust 1.88 and never links rust-analyzer.
 
-| | applied by | examples |
-|---|---|---|
-| **safe** | `--fix` | inline format args, let-else, `matches!`, `mem::take`, `io::Error::other`, `as_deref`, `u32::max_value()` / `std::u32::MAX` → `u32::MAX`, `#[derive(Default)]` + `#[default]`, `trim_left` → `trim_start`, `try!` → `?`, removing stable `#![feature]` gates, `extern crate`, and imports the prelude now covers |
-| **dangerous** | `--dangerous` | version bumps and the API migrations that go with them (rand 0.8 → 0.10, ring, tokio, clap), `lazy_static!` → `LazyLock`, `once_cell` → std, `num_cpus::get()` → `available_parallelism()`, `crossbeam::scope` → `std::thread::scope`, `is_some_and` / `is_none_or` (syntax can't tell `Option` from `Result`), let chains, `bool::ok_or`, `LocalKey::update`, `#[non_exhaustive]` (an API change for your users), and any rewrite that needs a newer Rust than your `rust-version` |
+### In the editor
 
-Rewriting follows `cargo fix`:
-- It refuses a dirty working tree unless you pass `--allow-dirty` (or `--allow-no-vcs` outside git).
-- It applies fixes in passes, since one rewrite can expose another. Each fix is atomic, and fixes that overlap wait for the next pass.
-- It runs rustfmt on files that were rustfmt-clean before (`--no-format` to skip).
-- It runs `cargo check` and reverts any file whose rewrites don't compile (`--no-verify` to skip). If the project didn't build to begin with, verification is skipped with a warning.
+`cargo-squint-lsp` publishes diagnostics on every edit: the syntax pass first, then the typed pass, waiting up to 250 ms for typed verdicts so ambiguous findings don't flash on and off. The repository includes a Zed extension (`zed-extension/`). Set `CARGO_SQUINT_TYPED=0` to run the server without rust-analyzer.
 
-Rewrites are built from slices of your source, so comments inside a rewritten expression survive. A rewrite that introduces a std item adds the `use` once (e.g. `use std::sync::LazyLock;`).
+```sh
+cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-lsp
+```
 
-## Levels and `.squint` files
+## Rules are data
 
-Every rule has a default level: `deny`, `warn`, `suggest` (opinion), or `off`. Upgrades,
-std replacements, deprecations, and edition work default to `warn`; idioms and "rusty" rules default to
-`suggest`. A few, like `rusty/expect-lint`, ship `off`, so you opt in.
+Rules are TOML, not code: built-in packs ship in `cargo-squint/rules/`, and any folder can add or override rules in a `.squint` file. Each rule says how much evidence it needs. A path rule is exact from syntax alone (imports are resolved); a `method` or `symbol` rule matches by name and marks its findings for the typed pass.
 
-Drop a `.squint` file in any folder to configure the files in it. Files cascade like
-`.editorconfig`: every `.squint` from the workspace root down to the file's folder applies, and
-the deeper one wins.
+### `.squint` files
+
+A `.squint` file configures its folder and everything below it. Files cascade like `.editorconfig`: every `.squint` from the workspace root down to a file's folder applies, the deeper one wins, and `root = true` ignores everything above.
 
 ```toml
 # src/legacy_api/.squint
@@ -102,19 +109,13 @@ root = true                     # ignore everything configured above this folder
 "*" = "off"
 ```
 
-Findings for APIs that are only on the **beta** channel are shown, but capped at `suggest` until
-they reach stable.
+Every rule has a default level: `deny`, `warn`, `suggest` (an opinion), or `off`. Findings for APIs that are only on the beta channel are capped at `suggest` until they reach stable.
 
-### Project rules
+### Your own rules
 
-A `.squint` can also define rules (`[[rule]]` tables, same schema as the built-in packs). They
-cascade like levels: a rule applies in its folder and below, a deeper `.squint` that defines the
-same `id` replaces it there (built-in rules included), and `root = true` hides the rules of the
-folders above.
+A `.squint` can define rules too (`[[rule]]` tables, the same schema as the built-in packs). They cascade like levels: a rule applies in its folder and below, a deeper `.squint` that defines the same `id` replaces it there (built-in rules included), and `root = true` hides the rules of the folders above.
 
-Name the exact item you mean with `kind = "symbol"`: a method of a trait or type, a free function,
-a constant. Paths start with the crate (`crate::` for your own). Modules in between may be left out,
-so `rand::Rng::gen` matches `rand::rng::Rng::gen`; spell more of the path to be stricter.
+`kind = "symbol"` names the exact item you mean: a method of a trait or type, a free function, a constant. Paths start with the crate (`crate::` for your own). Modules in between may be left out, so `rand::Rng::gen` matches `rand::rng::Rng::gen`; spell more of the path to be stricter.
 
 ```toml
 # Deprecate a method of your own trait
@@ -150,67 +151,57 @@ prefer = "camelCase"
 message = "API types are camelCase."
 ```
 
-Without types, a symbol rule matches by name where the file spells out the path or names the owner
-(`Backend`, `AtomicBool`) and can reach the crate, so a `Cache::fetch` in a file that also uses
-`Backend` is a false positive, and a call through a type alias or generic that never names the
-trait is missed. `--typed` settles both: every match must resolve to that exact item (and argument
-value). It asks a running `cargo-squint-lsp` for the workspace, or else starts
-`cargo-squint-ra` (`cargo install --locked --git https://github.com/AndyGauge/cargo-squint cargo-squint-ra`; needs Rust 1.98) and keeps it for
-the whole run. Each finding then says what it resolved to.
+This is where the hybrid model shows. Without types, a symbol rule matches by name where the file spells out the path or names the owner (`Backend`, `AtomicBool`), so a `Cache::fetch` in a file that also uses `Backend` is a false positive, and a call through a type alias that never names the trait is missed. With `--typed`, both are settled, and each finding says what it resolved to (``resolved to `shop::store::Backend::fetch` ``).
 
-## How it works
+**[40 tested recipes for `.squint` files](https://andygauge.github.io/cargo-squint/recipes/)**: levels, cascading, deprecating your API, argument and attribute values, built-in rules, CI, and troubleshooting. Every recipe is a crate that CI builds and checks against the findings it shows.
 
-1. `cargo metadata --no-deps` for packages, editions, `rust-version`, and dependency requirements, plus `Cargo.lock` for resolved versions.
-2. A rule applies only when its crate is a dependency at a matching version and the replacement's `since_rust` is available. If the declared MSRV is too low, it says so instead of staying quiet.
-3. Every `.rs` file is parsed with `syn`. `use` trees are flattened into an alias map, so `use rand::distributions::Standard; Standard.sample(..)` resolves to `rand::distributions::Standard`. Renamed dependencies (`dice = { package = "rand" }`) are mapped back too. Common macro bodies (`println!`, `vec!`, `assert!`) are parsed and scanned as well.
-4. `--fix` applies only mechanical edits: identifier renames at exact spans, and version bumps in `Cargo.toml`, including `workspace = true` dependencies.
+### Built-in rules
 
-## Abandoned crates and successors
+The built-in packs (`cargo-squint/rules/`) cover changes that are easy to miss across a dependency tree:
 
-`rules/ecosystem.toml` is generated data, not hand-written rules. `cargo run -p modernize-ecosystem` rebuilds it, and `.github/workflows/ecosystem.yml` does that weekly and opens a PR. For every crate RustSec flags as unmaintained or unpatched, plus the top N by downloads (and anything in `--crates` / `--lock`), it records:
+| pack | checks |
+|---|---|
+| `upgrades`, `rand`, `ring`, `chrono` | API changes across crate versions (rand 0.8 → 0.10, ring 0.17, clap 4, tokio 1, …), sourced from each crate's changelog |
+| `std` | crates std now covers (`lazy_static` → `LazyLock`, `num_cpus` → `available_parallelism`, …) and deprecated std APIs |
+| `deprecated`, `ecosystem`, `maintenance` | unmaintained, archived, yanked or vulnerable dependencies and their successors: `deprecated` is hand-written, `ecosystem` is generated weekly by `modernize-ecosystem` from RustSec, crates.io and GitHub |
+| `edition`, `features` | edition migrations, and `#![feature]` gates for features that are now stable |
+| `rusty`, `walk` | newer idioms by Rust release (let-else, inline format args, `is_some_and`, …), one plan per release band |
 
-- **Status, with evidence**, strongest signal first:
-  - a RustSec `unmaintained` advisory
-  - the maintainer's own marker: a `+deprecated` release, or a description saying deprecated/unmaintained
-  - every version yanked
-  - the GitHub repository archived, gone, or moved
-  - an unpatched vulnerability
-  - `at-risk`: no release in 3 years, no commits in 2, *and* unmet demand (an open "is this maintained?" issue or 15+ open issues). Quiet alone doesn't count; plenty of finished crates never need a release.
-- **Successors, scored on evidence**:
-  - named in the advisory (+3) or recommended in its text (+2)
-  - a GitHub fork of the original that publishes a crate (+2)
-  - a description like "maintained fork of …" (+2)
-  - a release in the last 18 months (+1)
-  - 20% or more of recent downloads between the two (+1)
-  
-  The top successor is *recommended* only if the advisory endorses it or its score is 5+. Otherwise successors are listed as candidates.
-- **The latest version**, for "a newer major version exists" suggestions.
+A rule applies only when its crate is a dependency at a matching (locked) version and its replacement's `since_rust` is available; if your `rust-version` is too low, the finding says so. Every pack, how ecosystem status and successors are scored, and the full rewrite tables: [docs/RULES.md](docs/RULES.md). The research behind the idiom rules: [docs/RESEARCH.md](docs/RESEARCH.md) and [docs/ECOSYSTEM-STUDY.md](docs/ECOSYSTEM-STUDY.md).
 
-`cargo squint` reads this data offline. It uses the built-in snapshot, or a fresher file via `--ecosystem FILE` / `CARGO_SQUINT_ECOSYSTEM`. It reports direct dependencies with a status (`ecosystem/unmaintained`, `archived`, `deprecated`, `yanked` (deny), `vulnerable`, `at-risk` (suggest)), majors behind (`ecosystem/outdated`, suggest), and hard problems in **transitive** dependencies, with the chain from `Cargo.lock` (e.g. `syntect 3.3.0 → yaml-rust 0.4.3`). Crates with a hand-written rule (rand, ring, lazy_static, …) are skipped there, because that advice is more specific.
+## Rewrites
 
-## Built-in rule packs (`cargo-squint/rules/`)
+| | applied by | examples |
+|---|---|---|
+| **safe** | `--fix` | inline format args, let-else, `matches!`, `mem::take`, `u32::max_value()` → `u32::MAX`, `trim_left` → `trim_start`, `try!` → `?`, stable `#![feature]` gates, `extern crate` |
+| **dangerous** | `--dangerous` | version bumps and their API migrations, std replacements, rewrites that syntax can't prove type-correct, and anything needing a newer Rust than your `rust-version` |
 
-- **std.toml**: lazy_static, once_cell, num_cpus, atty/is-terminal, crossbeam scoped threads, byteorder, maplit, static_assertions, array-init, memoffset, matches, async-trait, deprecated std APIs (`std::u32::MAX`, `mem::uninitialized`, `ATOMIC_*_INIT`, `Error::description`, `PanicInfo`), `addr_of!` → `&raw`, `try!`
-- **rand.toml**: 0.8 → 0.9 → 0.10 (from rand's CHANGELOG)
-- **ring.toml**: 0.16 → 0.17 and APIs deprecated in 0.17 (checked against ring 0.17.14 source)
-- **chrono.toml**: the deprecated panicking constructors and timestamp APIs (checked against chrono 0.4 source)
-- **upgrades.toml**: thiserror 2, syn 1, clap 4, bitflags 2, hyper 1, tokio 1, base64 Engine API
-- **deprecated.toml**: error-chain, failure, structopt, tempdir, memmap, dotenv, ansi_term, yaml-rust, serde_yaml, proc-macro-error, instant, rustc-serialize, difference, paste, async-std
-- **edition.toml**: 2018 idioms, 2024 migration, `env::set_var` becoming `unsafe`
-- **rusty.toml**: opinions with the release that enabled each one, mostly with real before/after examples. Inline format args (1.58), let-else (1.65), let chains (1.88), `is_some_and` / `is_none_or`, `as_deref`, `matches!`, `mem::take`, `io::Error::other`, `split_once`, `#[derive(Default)]` + `#[default]`, `#[non_exhaustive]`, trait upcasting (1.86), associated constants (`u32::MAX`, `char::from_u32`), `std::hint::black_box`, `bool::ok_or` (1.98), `LocalKey::update` / `fs::set_times` / `from_utf8_lossy_owned` (1.99), and on beta (1.100): `trim_prefix`, `Vec::from_fn`, `bool::toggle`, `mem::DropGuard`
-- **walk.toml**: small steps from Rust 1.0 to today, one plan per release band (`Walk: Rust 1.0–1.29`, `1.30–1.49`, `1.50–1.59`, …). Move a crate one band at a time with `cargo squint --only "1.3" --diff --dangerous`, or silence the whole walk with `"walk/*" = "off"`. The old-idiom detectors (`is_empty`, field shorthand, `dyn`, `or_default`, `while let`, `.then`, `clamp`, …) live in `src/legacy.rs`; the rest are data-only rules for std moves and dependencies. The edition steps (`walk/edition-2018`, `walk/edition-2021`) come with a preview: on edition 2015, `extern crate` and `#[macro_use]` show up as suggestions with no fix, since they are still needed there. After the bump, `edition/extern-crate` and `edition/macro-use` take over with fixes.
-- **maintenance.toml**: the rules that turn ecosystem data into findings, with their levels and plans
-- **ecosystem.toml**: generated data (see above)
-- **features.toml**: every stabilized language and library feature gate, up to the current beta, generated by `scripts/update-features.sh`. A `#![feature(x)]` for a stable feature is flagged.
+Rewriting follows `cargo fix`: it refuses a dirty working tree (`--allow-dirty`, or `--allow-no-vcs` outside git), applies fixes in passes since one rewrite can expose another, runs rustfmt on files that were rustfmt-clean, and runs `cargo check` afterwards, reverting any file whose rewrites don't compile (`--no-verify` to skip). Rewrites are built from slices of your source, so comments inside a rewritten expression survive.
 
-The rules were researched against 2019 vs 2026 snapshots of eight long-lived projects. See [docs/RESEARCH.md](docs/RESEARCH.md). [docs/ECOSYSTEM-STUDY.md](docs/ECOSYSTEM-STUDY.md) records what the community recommended in 2015, 2018, 2021 and 2024, and the hit rates and detection failures of running the tool on 120 projects from those lists.
+## Crates
 
-Add your own in a `.squint` file (scoped to its folder) or with `--rules FILE`. See `squint-battery-pack/skills/writing-squint-rules`.
+| crate | what |
+|---|---|
+| [`cargo-squint`](cargo-squint) | The `cargo squint` subcommand: the syntax pass, rule packs, `.squint` cascading, rewrites, and the client side of `--typed` (Rust 1.88) |
+| [`cargo-squint-ra`](cargo-squint-ra) | The typed pass on rust-analyzer's `ra_ap_*` crates: lazy loading, dependency-ordered warm-up, batched parallel queries, the shared socket, and the `--stdio` helper (Rust 1.98) |
+| [`cargo-squint-lsp`](cargo-squint-lsp) | Language server: incremental two-pass diagnostics, and the warm instance the CLI borrows (Rust 1.98) |
+| [`modernize-ecosystem`](modernize-ecosystem) | Generator for the ecosystem data: latest versions, maintenance status with evidence, successor forks |
+| [`squint-battery-pack`](squint-battery-pack) | Battery pack (`cargo bp add squint`): the replacement crates the built-in rules recommend, plus agent skills |
 
 ## Limitations
 
-- No type information by default: `method` and `symbol` rules match by name, gated by imports and version; `--typed` checks them against real types with rust-analyzer. Structural `pattern` detectors always match syntax only. For example, `rusty/is-some-and` can't tell `Option::map_or` from another type's `map_or`. That's one reason they're opinions.
-- Paths, macros, and attributes are resolved precisely through imports, but not through glob imports.
+- Structural `pattern` detectors (`rusty/is-some-and` and friends) always match syntax only; they can't tell `Option::map_or` from another type's `map_or`, which is one reason they're opinions. The typed pass covers `method` and `symbol` rules.
+- Paths, macros and attributes are resolved through imports, but not through glob imports, unless `--typed` settles them.
 - Bodies of macros that aren't expression lists or statements (e.g. `lazy_static! { static ref … }`) aren't scanned.
-- Old syntax that `syn` 3 rejects but rustc 2015/2018 (and some pre-1.0 code) accepted is patched in memory and re-parsed: bare `Fn()` trait objects get `dyn`, anonymous trait parameters get `_:`, `await`/`async`/`dyn`/`try` used as names are renamed, `crate` visibility becomes `pub`, and pre-1.0 forms such as `proc() {}`, `box x`, `[T, ..N]`, `#[deriving]`, `v[]` and `x as u32 << 8` are rewritten. Findings in those files have positions in the original source but no autofix, and the coverage line says how many files this applies to.
-- Files that still fail to parse and nested crates that aren't workspace members are skipped. Every run says how much: the last line of the `plans` and `human` output, and `coverage` in `--format json` (files and lines scanned and skipped, `skipped_pct`, the skipped files with their error, `unanalyzed_crates`).
+- A type alias in a `symbol` rule matches when the impl itself is written through the alias (as std writes `impl AtomicBool`), not when the impl is on the underlying type.
+- Old syntax that `syn` rejects but older rustc accepted (bare `Fn()` trait objects, anonymous parameters, `await` as a name, pre-1.0 forms) is patched in memory and re-parsed. Findings in those files keep their original positions but have no autofix. Files that still fail to parse, and nested crates that aren't workspace members, are skipped; every run reports how much (the last line of `human`/`plans` output, `coverage` in JSON).
+- Files created after the language server started aren't known to its rust-analyzer until it restarts; their findings stay at the syntax result. If `Cargo.lock` changes, the shared instance declines and the CLI loads its own.
+
+## Tests
+
+`cargo test --workspace` runs the syntax pass's CLI tests, the typed pass against a fixture full of decoys (same-named methods on other types, calls through aliases and macros), an end-to-end language-server test that times keystrokes, and every recipe on the documentation site. To time a real crate in the editor path:
+
+```sh
+SQUINT_LSP_BENCH_FILE=/abs/path/src/file.rs SQUINT_LSP_BENCH_LINE=42 \
+  cargo test --release -p cargo-squint-lsp --test typed bench -- --ignored --nocapture
+```

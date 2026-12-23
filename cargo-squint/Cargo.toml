@@ -1,7 +1,7 @@
 [package]
 name = "cargo-squint"
 version = "0.1.0"
-description = "Ecosystem-aware modernization: crate upgrade plans, std replacements, and edition migrations for your Rust code"
+description = "A hybrid Rust linter: a fast syntax pass on every file, type checks from a shared rust-analyzer only where a rule needs them; rules are TOML, configured per folder"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true

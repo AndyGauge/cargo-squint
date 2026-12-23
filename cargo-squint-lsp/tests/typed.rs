@@ -225,14 +225,14 @@ fn typed_diagnostics_track_edits() {
     keystrokes(&mut client, &uri, &text, &mut version, false);
 }
 
-/// `MODERNIZE_LSP_BENCH_FILE=/abs/src/x.rs MODERNIZE_LSP_BENCH_LINE=N cargo test --release
+/// `SQUINT_LSP_BENCH_FILE=/abs/src/x.rs SQUINT_LSP_BENCH_LINE=N cargo test --release
 /// -p cargo-squint-lsp --test typed bench -- --ignored --nocapture`:
 /// insert a statement at line N (inside a function) on each keystroke of a real crate.
 #[test]
 #[ignore]
 fn bench() {
-    let file = PathBuf::from(std::env::var("MODERNIZE_LSP_BENCH_FILE").expect("MODERNIZE_LSP_BENCH_FILE"));
-    let line: usize = std::env::var("MODERNIZE_LSP_BENCH_LINE").expect("MODERNIZE_LSP_BENCH_LINE").parse().unwrap();
+    let file = PathBuf::from(std::env::var("SQUINT_LSP_BENCH_FILE").expect("SQUINT_LSP_BENCH_FILE"));
+    let line: usize = std::env::var("SQUINT_LSP_BENCH_LINE").expect("SQUINT_LSP_BENCH_LINE").parse().unwrap();
     let root = file.ancestors().find(|d| d.join("Cargo.toml").exists()).unwrap().to_path_buf();
     let text = std::fs::read_to_string(&file).unwrap();
     let uri = url(&file);

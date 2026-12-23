@@ -1,6 +1,6 @@
 base_url = "https://andygauge.github.io/cargo-squint"
 title = "cargo squint"
-description = "Recipes and documentation for cargo-squint: find Rust code the ecosystem has moved past, and configure it per folder with .squint files."
+description = "cargo squint: a Rust linter with a hybrid model (a fast syntax pass everywhere, rust-analyzer only where a rule needs types), configured per folder with .squint files."
 default_language = "en"
 compile_sass = false
 build_search_index = false

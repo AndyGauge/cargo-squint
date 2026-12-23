@@ -4,7 +4,7 @@
 {% set docs = get_section(path="docs/_index.md") %}
 {% set topics = get_taxonomy(kind="topics") %}
 <section class="hero">
-  <h1>Configure modernization per folder</h1>
+  <h1>Fast by syntax, precise by type</h1>
   <div class="hero-text">{{ section.content | safe }}</div>
   <div class="chips">
     {% for t in topics.items %}<a class="chip" href="{{ t.permalink }}">{{ t.name }} <span class="count">{{ t.pages | length }}</span></a>{% endfor %}
