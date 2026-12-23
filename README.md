@@ -96,7 +96,7 @@ A run that can't wait (`cargo squint json`, the agent hook) only uses a workspac
 
 `cargo squint json` is the report for tools and agents: every finding with its rule, level and message, each fix's edits with exact positions (line, column and byte offsets), and a top-level `typed` saying whether types were checked (`shared`, `helper` or `off`). A finding with a `fix` is mechanical; one without needs judgment (`cargo squint --explain <rule>` gives the rationale and examples).
 
-`cargo squint hook` is a PostToolUse hook: after an agent edits a Rust file, it prints that file's findings as context for the agent, and nothing if the file is clean. It reads Symposium's hook format (any agent Symposium drives) or Claude Code's (`--format claude`), takes a fraction of a second, uses types when a daemon is warm, and always exits 0. `squint-battery-pack` declares it for [Symposium](https://symposium.dev), so adding the pack wires it up.
+`cargo squint hook` is a PostToolUse hook: after an agent edits a Rust file, it prints that file's findings as context for the agent, and nothing if the file is clean. It reads Symposium's hook format (any agent Symposium drives) or Claude Code's (`--format claude`), takes a fraction of a second, uses types when a daemon is warm, and always exits 0. `squint-battery-pack` declares it for [Symposium](https://symposium.dev), so adding the pack (with `cargo-squint` installed) wires it up.
 
 ### In the editor
 

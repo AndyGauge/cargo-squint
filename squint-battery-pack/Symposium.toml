@@ -1,18 +1,14 @@
 # Symposium plugin: after an agent edits a Rust file, it gets cargo squint's findings for
 # that file as context (nothing when the file is clean). Types are checked too when a
 # `cargo squint daemon` or cargo-squint-lsp is running for the workspace.
-
-[[installations]]
-name = "cargo-squint"
-source = "cargo"
-crate = "cargo-squint"
-version = "0.2.0"
-executable = "cargo-squint"
+#
+# The hook uses the cargo-squint on PATH (`cargo install --locked cargo-squint`); it
+# doesn't ask Symposium to install one, since building it can't finish within a hook's
+# time budget. Without it, the hook does nothing.
 
 # Symposium's own hook format, so this works for every agent Symposium drives.
 [[hooks]]
 name = "squint-after-edit"
 event = "PostToolUse"
 matcher = "^(Edit|Write|MultiEdit|edit|write|multiedit|multi_edit)$"
-command = "cargo-squint"
-args = ["squint", "hook"]
+command = { script = "hooks/after-edit.sh" }

@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use tower_lsp::lsp_types::{Position, Range};
+use tower_lsp::lsp_types::{Position, Range, TextEdit};
 
 use cargo_squint::config::Config;
 use cargo_squint::ecosystem::{self, Ecosystem};
@@ -19,6 +19,10 @@ pub struct Finding {
     pub level: Level,
     pub range: Range,
     pub suggestion: Option<String>, // "new school" replacement text
+    /// The fix's edits in this file, at their own ranges (an argument fix replaces only the
+    /// variant's name, not the whole argument the diagnostic covers).
+    #[serde(default)]
+    pub edits: Vec<TextEdit>,
 }
 
 /// Wrapper around `cargo-squint`'s scanner, with the workspace when one was found so
@@ -97,12 +101,22 @@ impl DiagnosticEngine {
         resolve::file_queries(findings, self.workspace_root().unwrap_or(Path::new("")))
     }
 
-    pub fn convert(f: &scan::Finding, source: &str) -> Finding {
+    pub fn convert(f: &scan::Finding, path: &Path, source: &str) -> Finding {
         let message = match &f.detail {
             Some(detail) => format!("{} ({detail})", f.rule.message),
             None => f.rule.message.clone(),
         };
         let suggestion = f.fix.as_ref().and_then(|fix| fix.edits.first().map(|e| e.new.clone()));
+        let edits = f
+            .fix
+            .iter()
+            .flat_map(|fix| &fix.edits)
+            .filter(|e| e.path == path)
+            .map(|e| TextEdit {
+                range: Range { start: byte_position(source, e.start), end: byte_position(source, e.end) },
+                new_text: e.new.clone(),
+            })
+            .collect();
         Finding {
             rule_id: f.rule.id.clone(),
             message,
@@ -112,8 +126,18 @@ impl DiagnosticEngine {
                 end: position(source, f.end_line, f.end_column),
             },
             suggestion,
+            edits,
         }
     }
+}
+
+/// LSP position (0-based line, UTF-16 column) of a byte offset.
+pub fn byte_position(source: &str, byte: usize) -> Position {
+    let byte = byte.min(source.len());
+    let before = &source[..byte];
+    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+    let character: usize = before[line_start..].chars().map(char::len_utf16).sum();
+    Position { line: before.matches('\n').count() as u32, character: character as u32 }
 }
 
 /// LSP position (0-based line, UTF-16 column) of a 1-based line and char column.
@@ -126,6 +150,13 @@ pub fn position(source: &str, line: usize, column: usize) -> Position {
 #[cfg(test)]
 mod tests {
     use super::position;
+
+    #[test]
+    fn byte_offsets_become_utf16_positions() {
+        let src = "fn a() {}\nlet é𝔁 = x.gen();\n";
+        let at = src.find("gen").unwrap();
+        assert_eq!(super::byte_position(src, at), super::Position { line: 1, character: 12 }); // `𝔁` is two UTF-16 units
+    }
 
     #[test]
     fn columns_are_utf16() {

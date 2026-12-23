@@ -264,3 +264,32 @@ fn bench() {
     }
     println!("keystroke → typed diagnostics: {}", percentiles(times));
 }
+
+/// A quick fix edits the text the fix is about, wherever the cursor is.
+#[test]
+fn quick_fix_replaces_the_flagged_text() {
+    let root = fixture();
+    let file = root.join("src/main.rs");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let uri = url(&file);
+    let mut client = Client::start(&root, false);
+    client.wait(Duration::from_secs(60), |m| {
+        m["method"] == "window/logMessage" && m["params"]["message"].as_str().is_some_and(|s| s.contains("workspace loaded"))
+    });
+    client.notify("textDocument/didOpen", json!({"textDocument": {"uri": uri, "languageId": "rust", "version": 1, "text": text}}));
+    let diagnostics = client.diagnostics(1);
+    let trim = diagnostics.iter().find(|d| d["code"] == "rusty/trim_left").expect("a rusty/trim_left diagnostic").clone();
+    let line = trim["range"]["start"]["line"].clone();
+    // The cursor sits at the start of the line, not on `trim_left`.
+    let cursor = json!({"start": {"line": line, "character": 0}, "end": {"line": line, "character": 0}});
+    client.send(json!({"jsonrpc": "2.0", "id": 7, "method": "textDocument/codeAction",
+        "params": {"textDocument": {"uri": uri}, "range": cursor, "context": {"diagnostics": [trim]}}}));
+    let reply = client.wait(Duration::from_secs(30), |m| m["id"] == 7);
+    let edits = &reply["result"][0]["edit"]["changes"][&uri];
+    assert_eq!(edits.as_array().map(Vec::len), Some(1), "{reply:#}");
+    assert_eq!(edits[0]["newText"], "trim_start");
+    assert_eq!(edits[0]["range"], trim["range"], "the edit replaces `trim_left` itself");
+    let line_text = text.lines().nth(line.as_u64().unwrap() as usize).unwrap();
+    let start = edits[0]["range"]["start"]["character"].as_u64().unwrap() as usize;
+    assert_eq!(&line_text[start..start + "trim_left".len()], "trim_left");
+}

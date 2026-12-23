@@ -59,7 +59,7 @@ modernize/                              # workspace root
     examples/
     skills/modernize-crate/SKILL.md     # agent skill: drive a modernization pass
     skills/writing-squint-rules/SKILL.md  # agent skill: add a new TOML rule
-    Symposium.toml                      # Symposium plugin: installs cargo-squint, PostToolUse hook `cargo squint hook`
+    Symposium.toml                      # Symposium plugin: PostToolUse hook → hooks/after-edit.sh → `cargo squint hook`
 
   .agents/skills/                       # agent skills (mirrored from battery-pack)
     application-errors/, error-handling-basics/, find-crate-source/,

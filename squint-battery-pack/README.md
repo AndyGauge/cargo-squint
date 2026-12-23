@@ -20,7 +20,7 @@ Recipes for configuring it per folder with `.squint` files: <https://andygauge.g
 
 ## For agents
 
-The pack is also a [Symposium](https://symposium.dev) plugin (`Symposium.toml`). Once Symposium enables it (it offers to when your project depends on the pack, or `symposium use squint-battery-pack`), every time your agent edits a Rust file it gets that file's `cargo squint` findings back as context: rule, message, and the fix when there is one. Clean files add nothing. Symposium installs `cargo-squint` for the hook. Run `cargo squint daemon` to have the findings checked against real types too.
+The pack is also a [Symposium](https://symposium.dev) plugin (`Symposium.toml`). Once Symposium enables it (it offers to when your project depends on the pack, or `symposium use squint-battery-pack`), every time your agent edits a Rust file it gets that file's `cargo squint` findings back as context: rule, message, and the fix when there is one. Clean files add nothing. The hook uses the `cargo-squint` on your PATH (`cargo install --locked cargo-squint`) and does nothing without it. Run `cargo squint daemon` to have the findings checked against real types too.
 
 The agent skills (`skills/`) teach an agent to run a modernization pass plan by plan and to write new rules.
 
