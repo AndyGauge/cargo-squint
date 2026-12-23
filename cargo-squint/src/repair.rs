@@ -61,12 +61,8 @@ pub struct Failure {
     pub message: String,
 }
 
-/// Parse `original`, patching old syntax as needed. `None` if some error is not one we know how to fix.
-pub fn parse(original: &str) -> Option<(syn::File, Repaired)> {
-    try_parse(original).ok()
-}
-
-/// Like [`parse`], but says where it gave up.
+/// Parse `original`, patching old syntax as needed. `Err` says where it gave up: at an
+/// error that isn't one we know how to fix.
 pub fn try_parse(original: &str) -> Result<(syn::File, Repaired), Failure> {
     let mut text = original.to_owned();
     let mut inserts = Vec::new();
@@ -344,6 +340,10 @@ fn param_start(text: &str, off: usize) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(original: &str) -> Option<(syn::File, Repaired)> {
+        try_parse(original).ok()
+    }
 
     fn ok(src: &str) -> Repaired {
         parse(src).unwrap_or_else(|| panic!("did not repair: {src}")).1

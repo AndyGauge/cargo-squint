@@ -4,6 +4,10 @@ All notable changes to `cargo-squint` are recorded here. The format follows [Kee
 
 ## [Unreleased]
 
+### Fixed
+
+- `cargo install --locked` no longer warns about yanked `serde` 1.0.229: the lockfile is on 1.0.230.
+
 ## [0.2.1] - 2026-12-23
 
 ### Added
