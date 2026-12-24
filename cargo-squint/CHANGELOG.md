@@ -12,6 +12,11 @@ All notable changes to `cargo-squint` are recorded here. The format follows [Kee
   - `walk/range-contains`: `x >= lo && x < hi` → `(lo..hi).contains(&x)` (1.35), and `x < lo || x > hi` → `!(lo..=hi).contains(&x)`. Safe fix; bounds must be literals or constants.
   - `walk/io-read-to-string`: `let mut s = String::new(); r.read_to_string(&mut s)?;` → `std::io::read_to_string(r)?` (1.65). Safe fix when the string is then returned.
   - `walk/first-chunk`: `buf[..4].try_into().unwrap()` → `*buf.first_chunk::<4>().unwrap()` (1.77). Suggestion only.
+  - `rusty/cell-update`: `c.set(c.get() + 1)` → `c.update(|v| v + 1)` (1.88), with `owner = core::cell::Cell`. It leaves `KEY.with(|c| c.set(c.get() …))` to `rusty/local-key-update`.
+  - `rusty/local-key-accessor`: `KEY.with(|c| c.get())` → `KEY.get()`, and likewise `set`, `take`, `replace`, and `*c.borrow_mut() = v` → `KEY.set(v)` (1.73), with `owner = std::thread::LocalKey`.
+  - `rusty/map-or-default`: `map_or(Default::default(), f)` / `map_or_else(String::new, f)` → `map_or_default(f)` (1.98).
+  - `walk/manual-strip`: `if s.starts_with(p) { &s[p.len()..] }` → `strip_prefix` (1.45), and `ends_with` → `strip_suffix`. Suggestion only.
+  - `walk/slice-fill`: `for x in s.iter_mut() { *x = 0; }` → `s.fill(0)` (1.50), for a literal, `None` or constant. Commented loops get no fix.
 - A `Walk: Rust 1.90–1.99` band.
 - Rules for crates std replaced in Rust 1.85–1.98: futures' `noop_waker`/`noop_waker_ref` → `Waker::noop()` (1.85, with a fix), `dirs::home_dir`/`home::home_dir` → `std::env::home_dir` (1.87), `fs2`/`fs4` file locking → `File::lock` (1.89), `cfg_if!` → `cfg_select!` (1.95), the `assert_matches` crate → std's `assert_matches!` (1.96), and `itoa::Buffer` → `NumBuffer` (1.98), with dependency rules for `cfg-if`, `assert_matches`, `fs2` and `itoa`.
 - `walk/pin-mut-futures`: `futures::pin_mut!` and `tokio::pin!` → `std::pin::pin!` (1.68). Only `pin-utils` was covered before.

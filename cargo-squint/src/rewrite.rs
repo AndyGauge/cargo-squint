@@ -148,8 +148,32 @@ impl<'a> Scanner<'a> {
                 self.pattern("vec-from-fn", m.method.span(), edits);
             }
             ("with", 1) if is_cell_set_get(&m.args[0]) => {
+                // The `c.set(c.get() …)` inside is this rule's, not `cell-update`'s.
+                if self.wants("local-key-update")
+                    && let Some(set) = closure_call(&m.args[0])
+                {
+                    let s = set.span().start();
+                    self.handled.insert((s.line, s.column));
+                }
                 let edits = self.local_key_update(m);
                 self.pattern("local-key-update", m.method.span(), edits);
+            }
+            // `KEY.with(|c| c.get())` → `KEY.get()`; `set`, `take`, `replace` too (1.73)
+            ("with", 1) if is_static_name(&m.receiver) => {
+                if let Some(new) = self.local_key_accessor_text(m) {
+                    let edits = vec![self.replace(m, new)];
+                    self.pattern("local-key-accessor", m.method.span(), Some(edits));
+                }
+            }
+            // `c.set(c.get() + 1)` → `c.update(|v| v + 1)` (1.88)
+            ("set", 1) => {
+                let s = m.span().start();
+                if !self.handled.contains(&(s.line, s.column))
+                    && let Some(new) = self.cell_update_text(m)
+                {
+                    let edits = vec![self.replace(m, new)];
+                    self.pattern("cell-update", m.method.span(), Some(edits));
+                }
             }
             ("unwrap" | "expect", _) => {
                 if let Expr::Call(c) = &*m.receiver
@@ -166,6 +190,71 @@ impl<'a> Scanner<'a> {
             }
             _ => {}
         }
+    }
+
+    /// `KEY.with(|c| c.get())` → `KEY.get()`, likewise `take()`, `set(v)`, `replace(v)` when
+    /// `v` doesn't use `c`, and `*c.borrow_mut() = v` → `KEY.set(v)`.
+    fn local_key_accessor_text(&self, m: &syn::ExprMethodCall) -> Option<String> {
+        let Expr::Closure(c) = &m.args[0] else { return None };
+        let [Pat::Ident(p)] = c.inputs.iter().collect::<Vec<_>>().as_slice() else { return None };
+        let param = p.ident.to_string();
+        let on_param = |e: &Expr| matches!(strip_parens(e), Expr::Path(r) if r.path.is_ident(&p.ident));
+        let uses_param = |e: &Expr| tokens(e).split(' ').any(|t| t == param);
+        let key = self.src_of(&m.receiver);
+        let body = strip_parens(&c.body);
+        let body = block_expr(body).unwrap_or(body);
+        match body {
+            Expr::MethodCall(call) if on_param(&call.receiver) => {
+                match (call.method.to_string().as_str(), call.args.first()) {
+                    (method @ ("get" | "take"), None) => Some(format!("{key}.{method}()")),
+                    (method @ ("set" | "replace"), Some(v)) if call.args.len() == 1 && !uses_param(v) => {
+                        Some(format!("{key}.{method}({})", self.src_of(v)))
+                    }
+                    _ => None,
+                }
+            }
+            Expr::Assign(a)
+                if !uses_param(&a.right)
+                    && matches!(&*a.left, Expr::Unary(u) if matches!(u.op, syn::UnOp::Deref(_))
+                        && matches!(&*u.expr, Expr::MethodCall(b) if b.method == "borrow_mut"
+                            && b.args.is_empty() && on_param(&b.receiver))) =>
+            {
+                Some(format!("{key}.set({})", self.src_of(&*a.right)))
+            }
+            _ => None,
+        }
+    }
+
+    /// `R.set(R.get() + 1)` → `R.update(|v| v + 1)`, for a place `R` read once.
+    fn cell_update_text(&self, m: &syn::ExprMethodCall) -> Option<String> {
+        let recv = strip_parens(&m.receiver);
+        if !is_place_chain(recv) {
+            return None;
+        }
+        let want = tokens(recv);
+        struct Gets<'e> {
+            want: String,
+            found: Vec<&'e syn::ExprMethodCall>,
+        }
+        impl<'e> Visit<'e> for Gets<'e> {
+            fn visit_expr_method_call(&mut self, g: &'e syn::ExprMethodCall) {
+                if g.method == "get" && g.args.is_empty() && tokens(strip_parens(&g.receiver)) == self.want {
+                    self.found.push(g);
+                }
+                visit::visit_expr_method_call(self, g);
+            }
+        }
+        let arg = &m.args[0];
+        let mut gets = Gets { want, found: Vec::new() };
+        gets.visit_expr(arg);
+        let [get] = gets.found.as_slice() else { return None };
+        // A name the argument doesn't already use.
+        let words: Vec<String> = tokens(arg).split(' ').map(str::to_owned).collect();
+        let v = ["v", "n", "x", "old"].into_iter().find(|n| !words.iter().any(|w| w == n))?;
+        let (base, a, b) = (self.off(arg.span().start()), self.off(get.span().start()), self.off(get.span().end()));
+        let mut body = self.src_of(arg).to_owned();
+        body.replace_range(a - base..b - base, v);
+        Some(format!("{}.update(|{v}| {body})", self.src_of(&m.receiver)))
     }
 
     fn local_key_update(&self, m: &syn::ExprMethodCall) -> Option<Vec<Edit>> {
@@ -1060,4 +1149,32 @@ fn is_leading_range(e: &Expr) -> bool {
         if matches!(r.limits, syn::RangeLimits::HalfOpen(_))
             && r.start.as_deref().is_none_or(|s| crate::scan::is_int(s, 0))
             && matches!(r.end.as_deref(), Some(Expr::Lit(l)) if matches!(l.lit, Lit::Int(_))))
+}
+
+/// The call a one-parameter closure's body consists of: `|c| c.set(…)`.
+fn closure_call(e: &Expr) -> Option<&syn::ExprMethodCall> {
+    let Expr::Closure(c) = e else { return None };
+    let body = strip_parens(&c.body);
+    match block_expr(body).unwrap_or(body) {
+        Expr::MethodCall(m) => Some(m),
+        _ => None,
+    }
+}
+
+/// `COUNTER`, `self::COUNTER`: an all-caps name, as `thread_local!` statics are written.
+fn is_static_name(e: &Expr) -> bool {
+    matches!(strip_parens(e), Expr::Path(p) if p.path.segments.last().is_some_and(|s| {
+        let s = s.ident.to_string();
+        s.chars().any(char::is_alphabetic) && !s.chars().any(char::is_lowercase)
+    }))
+}
+
+/// `x`, `self.x`, `self.a.b`, `x.0`: reading it twice has no side effects.
+fn is_place_chain(e: &Expr) -> bool {
+    match e {
+        Expr::Path(p) => p.qself.is_none(),
+        Expr::Field(f) => is_place_chain(&f.base),
+        Expr::Paren(p) => is_place_chain(&p.expr),
+        _ => false,
+    }
 }

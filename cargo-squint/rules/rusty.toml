@@ -418,3 +418,49 @@ level = "off"
 names = ["allow"]
 since_rust = "1.81"
 message = "`#[expect(lint)]` works like `#[allow]`, but warns when the lint stops firing, so stale suppressions don't pile up (1.81). Off by default; turn it on in `.squint`."
+
+[[rule]]
+id = "rusty/cell-update"
+fix = "dangerous"
+kind = "pattern"
+pattern = "cell-update"
+owner = ["core::cell::Cell"]
+category = "rusty"
+plan = "Ownership"
+since_rust = "1.88"
+message = "`c.set(c.get() + 1)` is `c.update(|v| v + 1)` (Rust 1.88): `c` is named once."
+docs = "https://doc.rust-lang.org/std/cell/struct.Cell.html#method.update"
+[[rule.examples]]
+before = "self.hits.set(self.hits.get() + 1);"
+after = "self.hits.update(|v| v + 1);"
+
+[[rule]]
+id = "rusty/local-key-accessor"
+fix = "dangerous"
+kind = "pattern"
+pattern = "local-key-accessor"
+owner = ["std::thread::LocalKey"]
+category = "rusty"
+plan = "Concurrency"
+since_rust = "1.73"
+message = "`KEY.with(|c| c.get())` on a `thread_local!` `Cell` or `RefCell` is `KEY.get()` (1.73); likewise `set`, `take` and `replace`, and `*c.borrow_mut() = v` is `KEY.set(v)`."
+docs = "https://doc.rust-lang.org/std/thread/struct.LocalKey.html#method.get"
+[[rule.examples]]
+before = "COUNTER.with(|c| c.set(0));"
+after = "COUNTER.set(0);"
+
+[[rule]]
+id = "rusty/map-or-default"
+fix = "dangerous"
+kind = "pattern"
+pattern = "map-or-default"
+owner = ["core::option::Option", "core::result::Result"]
+category = "rusty"
+plan = "Option & Result"
+since_rust = "1.98"
+message = "`map_or(Default::default(), f)` is `map_or_default(f)` (Rust 1.98)."
+docs = "https://doc.rust-lang.org/std/option/enum.Option.html#method.map_or_default"
+[[rule.examples]]
+before = "name.map_or(String::new(), |n| n.to_uppercase())"
+after = "name.map_or_default(|n| n.to_uppercase())"
+

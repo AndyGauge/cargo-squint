@@ -46,6 +46,8 @@ pub const PATTERNS: &[&str] = &[
     "addr-of",
     "assert-matches",
     "first-chunk",
+    "cell-update",
+    "local-key-accessor",
     // legacy.rs: idioms older than Rust 1.50
     "len-zero",
     "none-compare",
@@ -77,6 +79,9 @@ pub const PATTERNS: &[&str] = &[
     "cfg-std-error-impl",
     "range-contains",
     "io-read-to-string",
+    "map-or-default",
+    "manual-strip",
+    "slice-fill",
 ];
 
 /// A source file the scanner could not read or parse. Nothing in it was checked.
@@ -1627,6 +1632,11 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
     fn visit_expr_binary(&mut self, b: &'ast syn::ExprBinary) {
         self.legacy_binary(b);
         visit::visit_expr_binary(self, b);
+    }
+
+    fn visit_expr_for_loop(&mut self, f: &'ast syn::ExprForLoop) {
+        self.legacy_for(f);
+        visit::visit_expr_for_loop(self, f);
     }
 
     fn visit_expr_loop(&mut self, l: &'ast syn::ExprLoop) {

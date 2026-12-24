@@ -385,6 +385,71 @@ fn assert_matches_rewrites_import_the_macro_and_compile() {
     }
 }
 
+/// `(line, rule)` for each `// expect: RULE` comment in a fixture file (`// expect-next: RULE`
+/// for the line below); `none` marks a decoy and is left out.
+fn expected_findings(path: &Path) -> Vec<(usize, String)> {
+    let src = std::fs::read_to_string(path).unwrap();
+    let mut out: Vec<(usize, String)> = src
+        .lines()
+        .enumerate()
+        .filter_map(|(i, l)| {
+            let (_, rest) = l.split_once("// expect")?;
+            match rest.split_once(": ")? {
+                ("", rule) => Some((i + 1, rule.trim().to_owned())),
+                ("-next", rule) => Some((i + 2, rule.trim().to_owned())),
+                _ => None,
+            }
+        })
+        .filter(|(_, rule)| rule != "none")
+        .collect();
+    out.sort();
+    out
+}
+
+#[test]
+fn cell_local_key_map_or_strip_and_fill_detectors_fire_and_their_fixes_compile() {
+    let rules = [
+        "rusty/cell-update", "rusty/local-key-update", "rusty/local-key-accessor", "rusty/map-or-default",
+        "rusty/is-some-and", "walk/manual-strip", "walk/slice-fill",
+    ];
+    let v = run_json(&fixture("cells-and-slices/Cargo.toml"), &["--fail-on", "off"]);
+    let mut found: Vec<(usize, String)> = v["packages"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| rules.contains(&f["rule"].as_str().unwrap()))
+        .map(|f| (f["line"].as_u64().unwrap() as usize, f["rule"].as_str().unwrap().to_owned()))
+        .collect();
+    found.sort();
+    assert_eq!(found, expected_findings(&fixture("cells-and-slices/src/main.rs")));
+
+    let dir = copy_fixture("cells-and-slices");
+    let out = modernize(&dir, &["--dangerous", "--allow-no-vcs"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("Reverted"), "{stderr}");
+    let src = read(&dir, "src/main.rs");
+    for want in [
+        "stats.hits.update(|v| v + 1);",
+        "stats.misses.update(|n| n * v);",
+        "stats.hits.set(stats.misses.get());",
+        "knob.set(k + 1);",
+        "COUNT.update(|c| c + 1);",
+        "COUNT.set(7);",
+        "let old = COUNT.replace(3);",
+        "NAME.set(String::from(\"x\"));",
+        "NAME.with(|n| n.borrow().len())",
+        "COUNT.get() + old",
+        "name.map_or_default(|n| n.to_uppercase())",
+        "r.map_or_default(|b| vec![b])",
+        "name.map_or_default(str::len)",
+        "table.fill(None);",
+        "counts.fill(-1);",
+        "*c = 0; // reset",
+    ] {
+        assert!(src.contains(want), "missing `{want}` in:\n{src}");
+    }
+}
+
 #[test]
 fn walk_old_idioms_are_found_and_rewritten_to_code_that_compiles() {
     let v = run_json(&fixture("walk-old/Cargo.toml"), &["--fail-on", "off", "--only", "Walk"]);

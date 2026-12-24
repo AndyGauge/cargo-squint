@@ -301,6 +301,17 @@ impl<'a> Scanner<'a> {
                     }
                 }
             }
+            // `map_or(Default::default(), f)` → `map_or_default(f)` (1.98)
+            ("map_or", 2) if is_default_call(&m.args[0]) => {
+                let new = format!("map_or_default({})", self.src_of(&m.args[1]));
+                let edits = tail(self, m.method.span().start(), new);
+                self.pattern("map-or-default", m.method.span(), Some(edits));
+            }
+            ("map_or_else", 2) if is_default_thunk(&m.args[0]) => {
+                let new = format!("map_or_default({})", self.src_of(&m.args[1]));
+                let edits = tail(self, m.method.span().start(), new);
+                self.pattern("map-or-default", m.method.span(), Some(edits));
+            }
             ("unwrap_or", 1) if is_default_call(&m.args[0]) => {
                 let edits = tail(self, m.method.span().start(), "unwrap_or_default()".into());
                 self.pattern("unwrap-or-default", m.method.span(), Some(edits));
@@ -419,6 +430,7 @@ impl<'a> Scanner<'a> {
     // ------------------------------------------------------------ if / match / loop
 
     pub fn legacy_if(&mut self, i: &syn::ExprIf) {
+        self.manual_strip(i);
         // An `else if` can't become `else c.then(…)`: remember it and skip its `bool-then`.
         if let Some((_, els)) = &i.else_branch
             && let Expr::If(inner) = &**els
@@ -561,6 +573,100 @@ impl<'a> Scanner<'a> {
             self.src_of(&*m.expr)
         );
         self.pattern("while-let-loop", l.loop_token.span, Some(vec![self.replace(l, new)]));
+    }
+
+    /// `if s.starts_with(p) { … &s[p.len()..] … }` → `if let Some(rest) = s.strip_prefix(p)` (1.45);
+    /// `ends_with` with `&s[..s.len() - p.len()]` → `strip_suffix`.
+    fn manual_strip(&mut self, i: &syn::ExprIf) {
+        let Expr::MethodCall(cond) = strip_parens(&i.cond) else { return };
+        let prefix = match cond.method.to_string().as_str() {
+            "starts_with" => true,
+            "ends_with" => false,
+            _ => return,
+        };
+        let recv = strip_parens(&cond.receiver);
+        if cond.args.len() != 1 || !matches!(recv, Expr::Path(_) | Expr::Field(_)) {
+            return;
+        }
+        let pat = &cond.args[0];
+        // The pattern's length: `p.len()`, or the literal's byte length.
+        let len_of = |e: &Expr| {
+            let lit_len = match strip_parens(pat) {
+                Expr::Lit(l) => match &l.lit {
+                    Lit::Str(s) => Some(s.value().len()),
+                    Lit::ByteStr(s) => Some(s.value().len()),
+                    Lit::Char(c) => Some(c.value().len_utf8()),
+                    Lit::Byte(_) => Some(1),
+                    _ => None,
+                },
+                _ => None,
+            };
+            tokens(e) == format!("{} . len ()", tokens(pat))
+                || lit_len.is_some_and(|n| matches!(strip_parens(e), Expr::Lit(l)
+                    if matches!(&l.lit, Lit::Int(i) if i.base10_parse::<usize>().ok() == Some(n))))
+        };
+        struct Slices<'e> {
+            recv: String,
+            found: Vec<&'e syn::ExprRange>,
+        }
+        impl<'e> Visit<'e> for Slices<'e> {
+            fn visit_expr_index(&mut self, x: &'e syn::ExprIndex) {
+                if tokens(strip_parens(&x.expr)) == self.recv
+                    && let Expr::Range(r) = &*x.index
+                {
+                    self.found.push(r);
+                }
+                syn::visit::visit_expr_index(self, x);
+            }
+        }
+        let mut slices = Slices { recv: tokens(recv), found: Vec::new() };
+        slices.visit_block(&i.then_branch);
+        let recv_len = format!("{} . len ()", tokens(recv));
+        let strips = slices.found.iter().any(|r| match (&r.start, &r.end, prefix) {
+            (Some(start), None, true) => len_of(start),
+            (None, Some(end), false) => matches!(strip_parens(end), Expr::Binary(b)
+                if matches!(b.op, BinOp::Sub(_)) && tokens(&*b.left) == recv_len && len_of(&b.right)),
+            _ => false,
+        });
+        if strips {
+            self.pattern("manual-strip", cond.method.span(), None);
+        }
+    }
+
+    /// `for x in s.iter_mut() { *x = 0; }` → `s.fill(0);` (1.50), for a literal, `None` or constant.
+    pub fn legacy_for(&mut self, f: &syn::ExprForLoop) {
+        let Pat::Ident(var) = &*f.pat else { return };
+        let slice = match strip_parens(&f.expr) {
+            Expr::MethodCall(m) if m.method == "iter_mut" && m.args.is_empty() => &*m.receiver,
+            Expr::Reference(r) if r.mutability.is_some() => &*r.expr,
+            _ => return,
+        };
+        let [Stmt::Expr(Expr::Assign(a), Some(_))] = f.body.stmts.as_slice() else { return };
+        let target = matches!(&*a.left, Expr::Unary(u) if matches!(u.op, syn::UnOp::Deref(_))
+            && matches!(&*u.expr, Expr::Path(p) if p.path.is_ident(&var.ident)));
+        let value = strip_parens(&a.right);
+        let constant = match value {
+            Expr::Lit(_) => true,
+            Expr::Unary(u) => matches!(u.op, syn::UnOp::Neg(_)) && matches!(&*u.expr, Expr::Lit(_)),
+            e => is_ident(e, "None") || is_const_like(e),
+        };
+        if !target || !constant || f.label.is_some() {
+            return;
+        }
+        // `&mut *v`: method calls auto-deref, so `v.fill(..)`.
+        let mut slice = slice;
+        while let Expr::Unary(u) = strip_parens(slice)
+            && matches!(u.op, syn::UnOp::Deref(_))
+        {
+            slice = &u.expr;
+        }
+        // The loop is replaced whole: keep a commented one for a hand edit.
+        let src = self.src_of(f);
+        let edits = (!src.contains("//") && !src.contains("/*")).then(|| {
+            let new = format!("{}.fill({});", self.paren_if_loose(slice), self.src_of(value));
+            vec![self.replace(f, new)]
+        });
+        self.pattern("slice-fill", f.for_token.span, edits);
     }
 
     // ------------------------------------------------------------ blocks
