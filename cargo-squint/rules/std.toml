@@ -250,7 +250,7 @@ plan = "Now in std"
 crate = "matches"
 names = ["matches", "assert_matches"]
 since_rust = "1.42"
-message = "`matches!` is a std macro (Rust 1.42). Remove the `matches` crate import."
+message = "`matches!` is a std macro (Rust 1.42), and `assert_matches!` is one since Rust 1.96. Remove the `matches` crate import."
 
 [[rule]]
 id = "std/async-trait"
@@ -356,3 +356,151 @@ kind = "pattern"
 category = "idiom"
 plan = "Modern idioms"
 message = "`try!(expr)` → `expr?`."
+
+# ── Rust 1.85–1.98 ──────────────────────────────────────────────────────
+[[rule]]
+id = "std/noop-waker-ref"
+replace_call = "std::task::Waker::noop()"
+kind = "path"
+category = "std"
+plan = "Now in std"
+paths = ["{futures,futures_util}::task::noop_waker_ref", "futures_task::noop_waker_ref"]
+since_rust = "1.85"
+message = "`noop_waker_ref()` → `std::task::Waker::noop()` (Rust 1.85): a `&'static Waker` that does nothing."
+docs = "https://doc.rust-lang.org/std/task/struct.Waker.html#method.noop"
+
+[[rule]]
+id = "std/noop-waker"
+replace_call = "std::task::Waker::noop().clone()"
+kind = "path"
+category = "std"
+plan = "Now in std"
+paths = ["{futures,futures_util}::task::noop_waker", "futures_task::noop_waker"]
+since_rust = "1.85"
+message = "`noop_waker()` → `std::task::Waker::noop().clone()` (Rust 1.85). The `&'static Waker` from `Waker::noop()` is often enough: `Context::from_waker(Waker::noop())`."
+docs = "https://doc.rust-lang.org/std/task/struct.Waker.html#method.noop"
+
+[[rule]]
+id = "std/home-dir"
+kind = "path"
+category = "std"
+level = "suggest"
+plan = "Now in std"
+paths = ["dirs::home_dir", "dirs_next::home_dir", "home::home_dir"]
+since_rust = "1.87"
+message = "`std::env::home_dir()` is no longer deprecated (Rust 1.87): since 1.85 it ignores a non-standard `$HOME` on Windows, the behavior it was deprecated for."
+suggestion = "std::env::home_dir()"
+docs = "https://doc.rust-lang.org/std/env/fn.home_dir.html"
+
+[[rule]]
+id = "std/fs2-lock"
+kind = "method"
+category = "std"
+plan = "Now in std"
+crate = "fs2"
+names = ["lock_exclusive", "try_lock_exclusive", "lock_shared", "try_lock_shared", "unlock"]
+owner = ["fs2::FileExt"]
+requires_import = ["fs2"]
+since_rust = "1.89"
+message = "File locking is in std (Rust 1.89): `File::lock`, `lock_shared`, `try_lock`, `try_lock_shared`, `unlock`. `lock_exclusive` is `lock`; `try_lock*` fail with `TryLockError::WouldBlock` instead of an `io::Error` of kind `WouldBlock`."
+docs = "https://doc.rust-lang.org/std/fs/struct.File.html#method.lock"
+
+[[rule]]
+id = "std/fs2-dep"
+kind = "dependency"
+category = "std"
+plan = "Now in std"
+crate = "fs2"
+since_rust = "1.89"
+message = "`fs2` is unmaintained, and its file locking is in std (Rust 1.89): `File::lock`, `try_lock`, `lock_shared`, `unlock`. For `allocate` and free-space queries, use `fs4`."
+docs = "https://doc.rust-lang.org/std/fs/struct.File.html#method.lock"
+
+[[rule]]
+id = "std/fs4-lock"
+kind = "method"
+category = "std"
+plan = "Now in std"
+crate = "fs4"
+names = ["lock_exclusive", "try_lock_exclusive", "lock_shared", "try_lock_shared", "unlock"]
+owner = ["fs4::FileExt", "fs4::fs_std::FileExt"]
+requires_import = ["fs4"]
+since_rust = "1.89"
+message = "File locking is in std (Rust 1.89): `File::lock`, `lock_shared`, `try_lock`, `try_lock_shared`, `unlock`. `lock_exclusive` is `lock`. Keep `fs4` only for `allocate` and free-space queries."
+docs = "https://doc.rust-lang.org/std/fs/struct.File.html#method.lock"
+
+[[rule]]
+id = "std/cfg-if"
+kind = "macro"
+category = "std"
+plan = "Now in std"
+crate = "cfg-if"
+names = ["cfg_if"]
+since_rust = "1.95"
+message = "`cfg_select!` is in std (Rust 1.95): `if #[cfg(P)] { … }` arms become `P => { … }`, and a final `else { … }` becomes `_ => { … }`."
+suggestion = "cfg_select! { unix => { mod unix; } _ => { mod other; } }"
+docs = "https://doc.rust-lang.org/std/macro.cfg_select.html"
+[[rule.examples]]
+before = """
+cfg_if::cfg_if! {
+    if #[cfg(unix)] {
+        mod unix;
+    } else {
+        mod other;
+    }
+}"""
+after = """
+cfg_select! {
+    unix => { mod unix; }
+    _ => { mod other; }
+}"""
+
+[[rule]]
+id = "std/cfg-if-dep"
+kind = "dependency"
+category = "std"
+plan = "Now in std"
+crate = "cfg-if"
+since_rust = "1.95"
+message = "`cfg-if` is replaced by std's `cfg_select!` (Rust 1.95). Drop it once no `cfg_if!` is left."
+docs = "https://doc.rust-lang.org/std/macro.cfg_select.html"
+
+[[rule]]
+id = "std/assert_matches"
+kind = "macro"
+category = "std"
+plan = "Now in std"
+crate = "assert_matches"
+names = ["assert_matches", "debug_assert_matches"]
+since_rust = "1.96"
+message = "`assert_matches!` and `debug_assert_matches!` are in std (Rust 1.96). Remove the `assert_matches` crate import."
+docs = "https://doc.rust-lang.org/std/macro.assert_matches.html"
+
+[[rule]]
+id = "std/assert_matches-dep"
+kind = "dependency"
+category = "std"
+plan = "Now in std"
+crate = "assert_matches"
+since_rust = "1.96"
+message = "The `assert_matches` crate is replaced by std's `assert_matches!` (Rust 1.96)."
+docs = "https://doc.rust-lang.org/std/macro.assert_matches.html"
+
+[[rule]]
+id = "std/itoa"
+kind = "path"
+category = "std"
+plan = "Now in std"
+paths = ["itoa::Buffer"]
+since_rust = "1.98"
+message = "Formatting an integer without allocating is in std (Rust 1.98): `let mut buf = NumBuffer::<u64>::new(); let s = n.format_into(&mut buf);` replaces `itoa::Buffer`."
+docs = "https://doc.rust-lang.org/std/fmt/struct.NumBuffer.html"
+
+[[rule]]
+id = "std/itoa-dep"
+kind = "dependency"
+category = "std"
+plan = "Now in std"
+crate = "itoa"
+since_rust = "1.98"
+message = "`itoa` is replaced by `{integer}::format_into` with `core::fmt::NumBuffer` (Rust 1.98)."
+docs = "https://doc.rust-lang.org/std/fmt/struct.NumBuffer.html"

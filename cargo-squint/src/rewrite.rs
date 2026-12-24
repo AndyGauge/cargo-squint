@@ -312,6 +312,10 @@ impl<'a> Scanner<'a> {
         let Some((keep, scrutinee, bail)) = parts else {
             return;
         };
+        // `Some(x) => x, None => return None` is `?`, not `let … else`.
+        if is_return_none(bail) {
+            return;
+        }
         let edits = self
             .let_else_text(l, keep, scrutinee, bail)
             .map(|t| vec![self.replace(l, t)]);
@@ -793,6 +797,18 @@ fn is_diverging_macro(m: &syn::Macro) -> bool {
             "panic" | "unreachable" | "todo" | "unimplemented" | "bail"
         )
     })
+}
+
+/// `return None`, bare or as a block's only statement.
+fn is_return_none(e: &Expr) -> bool {
+    let e = match e {
+        Expr::Block(b) => match b.block.stmts.as_slice() {
+            [Stmt::Expr(e, _)] => e,
+            _ => return false,
+        },
+        e => e,
+    };
+    matches!(e, Expr::Return(r) if matches!(r.expr.as_deref(), Some(Expr::Path(p)) if p.path.is_ident("None")))
 }
 
 fn block_diverges(b: &syn::Block) -> bool {

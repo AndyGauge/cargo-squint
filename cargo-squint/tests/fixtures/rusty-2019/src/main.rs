@@ -37,8 +37,17 @@ fn is_ident(c: char) -> bool {
     }
 }
 
-fn first(v: &[u32]) -> Option<u32> {
+fn first(v: &[u32]) -> u32 {
     let x = match v.first() {
+        Some(x) => x,
+        None => return 0,
+    };
+    *x
+}
+
+// `?` already says this; `let … else` would be a step back.
+fn second(v: &[u32]) -> Option<u32> {
+    let x = match v.get(1) {
         Some(x) => x,
         None => return None,
     };
@@ -78,5 +87,6 @@ fn main() {
     let e = "boom";
     let _ = writeln!(io::stdout(), "Unable to create log file: {}", e);
     println!("{:?} {} {:?} {}", taken, is_ident('a'), first(&[1]), verbose);
+    let _ = second(&[1]);
     let _ = parse("a=b", None, None);
 }

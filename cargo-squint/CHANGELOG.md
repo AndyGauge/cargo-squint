@@ -4,8 +4,15 @@ All notable changes to `cargo-squint` are recorded here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- Rules for crates std replaced in Rust 1.85–1.98: futures' `noop_waker`/`noop_waker_ref` → `Waker::noop()` (1.85, with a fix), `dirs::home_dir`/`home::home_dir` → `std::env::home_dir` (1.87), `fs2`/`fs4` file locking → `File::lock` (1.89), `cfg_if!` → `cfg_select!` (1.95), the `assert_matches` crate → std's `assert_matches!` (1.96), and `itoa::Buffer` → `NumBuffer` (1.98), with dependency rules for `cfg-if`, `assert_matches`, `fs2` and `itoa`.
+- `walk/pin-mut-futures`: `futures::pin_mut!` and `tokio::pin!` → `std::pin::pin!` (1.68). Only `pin-utils` was covered before.
+- `deprecated/cargo-clippy-feature`: Clippy stopped setting `feature = "cargo-clippy"` in 1.83, so `cfg_attr(feature = "cargo-clippy", allow(…))` no longer does anything.
+
 ### Fixed
 
+- `rusty/let-else` no longer suggests `let Some(x) = o else { return None };` for a `None => return None` arm, which is `o?`.
 - `cargo install --locked` no longer warns about yanked `serde` 1.0.229: the lockfile is on 1.0.230.
 
 ## [0.2.1] - 2026-12-23
