@@ -44,6 +44,8 @@ pub const PATTERNS: &[&str] = &[
     "lazy-static",
     "crossbeam-scope",
     "addr-of",
+    "assert-matches",
+    "first-chunk",
     // legacy.rs: idioms older than Rust 1.50
     "len-zero",
     "none-compare",
@@ -72,6 +74,9 @@ pub const PATTERNS: &[&str] = &[
     "impl-lifetime-elision",
     "error-description-impl",
     "error-cause-impl",
+    "cfg-std-error-impl",
+    "range-contains",
+    "io-read-to-string",
 ];
 
 /// A source file the scanner could not read or parse. Nothing in it was checked.
@@ -1637,6 +1642,11 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
     fn visit_pat_struct(&mut self, s: &'ast syn::PatStruct) {
         self.legacy_struct_pat(s);
         visit::visit_pat_struct(self, s);
+    }
+
+    fn visit_block(&mut self, b: &'ast syn::Block) {
+        self.legacy_block(b);
+        visit::visit_block(self, b);
     }
 
     fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {

@@ -2,6 +2,8 @@
 #![allow(dead_code, clippy::all)]
 use std::collections::HashMap;
 use std::fmt;
+use std::convert::TryInto;
+use std::io::Read;
 use std::time::Duration;
 
 const NAMES: &'static [&'static str] = &["a", "b"];
@@ -98,7 +100,41 @@ fn checks(v: &[u32], o: Option<u32>, m: &HashMap<String, u32>, idx: i32, len: i3
     3
 }
 
+const LIMIT: u32 = 100;
+
+struct Reader {
+    file: std::fs::File,
+}
+
+impl Reader {
+    fn slurp(&mut self) -> std::io::Result<String> {
+        let mut text = String::new();
+        self.file.read_to_string(&mut text)?;
+        Ok(text)
+    }
+}
+
+fn read_config(path: &str) -> String {
+    let mut s = String::new();
+    std::fs::File::open(path).unwrap().read_to_string(&mut s).expect("readable");
+    s
+}
+
+fn digit_or_bounded(c: u8, n: u32, x: i64) -> bool {
+    let digit = c >= b'0' && c <= b'9';
+    let small = n >= 1 && n < LIMIT;
+    let outside = x < -5 || x > 5;
+    let mirrored = 10 > n && 0 <= n;
+    let mixed = n >= 1 && c < 9; // two different values: not a range
+    digit || small || outside || mirrored || mixed
+}
+
+fn header(buf: &[u8]) -> u32 {
+    u32::from_le_bytes(buf[..4].try_into().unwrap())
+}
+
 fn main() {
+    let _ = (read_config("Cargo.toml"), digit_or_bounded(b'1', 2, 3), header(&[0; 4]), Reader::slurp);
     let _ = (double(1), callbacks().len(), build(String::new(), 1).port, NAMES.len());
     let Config { name: name, port } = build(String::new(), 1);
     let _ = (name, port, checks(&[], None, &HashMap::new(), 1, 2));

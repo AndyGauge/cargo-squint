@@ -699,3 +699,65 @@ below_edition = 2021
 since_rust = "1.56"
 message = "This crate is on edition 2018. Run `cargo fix --edition`, then set `edition = \"2021\"`: closures capture disjoint fields, arrays iterate by value, and `TryFrom`/`TryInto`/`FromIterator` join the prelude."
 docs = "https://doc.rust-lang.org/edition-guide/rust-2021/index.html"
+
+[[rule]]
+id = "walk/range-contains"
+fix = "safe"
+kind = "pattern"
+pattern = "range-contains"
+category = "rusty"
+plan = "Walk: Rust 1.30–1.49"
+since_rust = "1.35"
+message = "`x >= lo && x < hi` is `(lo..hi).contains(&x)` (1.35), with `..=` for `<=`; `x < lo || x > hi` is `!(lo..=hi).contains(&x)`."
+docs = "https://doc.rust-lang.org/std/ops/struct.Range.html#method.contains"
+[[rule.examples]]
+before = "if c >= b'0' && c <= b'9' {"
+after = "if (b'0'..=b'9').contains(&c) {"
+source = "clippy's manual_range_contains"
+
+[[rule]]
+id = "walk/io-read-to-string"
+fix = "safe"
+kind = "pattern"
+pattern = "io-read-to-string"
+category = "rusty"
+plan = "Walk: Rust 1.60–1.69"
+since_rust = "1.65"
+owner = ["std::io::Read"]
+message = "`let mut s = String::new(); r.read_to_string(&mut s)?;` is `std::io::read_to_string(r)?` (1.65). The fix applies when the string is then returned."
+docs = "https://doc.rust-lang.org/std/io/fn.read_to_string.html"
+[[rule.examples]]
+before = """
+let mut buf = String::new();
+reader.read_to_string(&mut buf)?;
+Ok(buf)"""
+after = "Ok(std::io::read_to_string(reader)?)"
+source = "handlebars 6.4.4, src/sources.rs:29"
+
+[[rule]]
+id = "walk/first-chunk"
+kind = "pattern"
+pattern = "first-chunk"
+category = "rusty"
+plan = "Walk: Rust 1.70–1.79"
+since_rust = "1.77"
+message = "`buf[..4].try_into().unwrap()` is `*buf.first_chunk::<4>().unwrap()` (1.77), with no conversion trait in between; `split_first_chunk` also returns the rest, for parsers."
+docs = "https://doc.rust-lang.org/std/primitive.slice.html#method.first_chunk"
+[[rule.examples]]
+before = "u32::from_le_bytes(buf[..4].try_into().unwrap())"
+after = "u32::from_le_bytes(*buf.first_chunk().unwrap())"
+
+[[rule]]
+id = "walk/assert-matches"
+fix = "dangerous"
+kind = "pattern"
+pattern = "assert-matches"
+category = "rusty"
+plan = "Walk: Rust 1.90–1.99"
+since_rust = "1.96"
+message = "`assert!(matches!(x, P))` is `assert_matches!(x, P)` (1.96), which prints the value when it fails. The value must be `Debug`."
+docs = "https://doc.rust-lang.org/std/macro.assert_matches.html"
+[[rule.examples]]
+before = "assert!(matches!(tok, Token::Ident(_)));"
+after = "assert_matches!(tok, Token::Ident(_));"
+
