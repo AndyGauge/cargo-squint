@@ -504,3 +504,21 @@ crate = "itoa"
 since_rust = "1.98"
 message = "`itoa` is replaced by `{integer}::format_into` with `core::fmt::NumBuffer` (Rust 1.98)."
 docs = "https://doc.rust-lang.org/std/fmt/struct.NumBuffer.html"
+
+[[rule]]
+id = "std/core-error"
+kind = "pattern"
+pattern = "cfg-std-error-impl"
+category = "std"
+level = "suggest"
+plan = "Now in std"
+since_rust = "1.81"
+message = "`Error` is in `core` (Rust 1.81): `impl core::error::Error` needs no `std`, so the `#[cfg(feature = \"std\")]` can go and no_std users get the trait too. Keep the gate if `source()` returns a std-only type."
+suggestion = "impl core::error::Error for T {}"
+docs = "https://doc.rust-lang.org/core/error/trait.Error.html"
+[[rule.examples]]
+before = """
+#[cfg(feature = "std")]
+impl std::error::Error for DecodeError {}"""
+after = "impl core::error::Error for DecodeError {}"
+

@@ -60,6 +60,15 @@ impl<'a> Scanner<'a> {
         let from_method =
             |s: &Self, new: String| vec![s.edit(m.method.span().start(), m.span().end(), new)];
         match (name, m.args.len()) {
+            // `buf[..4].try_into().unwrap()` → `*buf.first_chunk::<4>().unwrap()` (1.77)
+            ("unwrap" | "expect", _)
+                if let Expr::MethodCall(t) = &*m.receiver
+                    && t.method == "try_into"
+                    && t.args.is_empty()
+                    && is_leading_range(&t.receiver) =>
+            {
+                self.pattern("first-chunk", t.method.span(), None);
+            }
             ("map_or", 2) => {
                 let which = match &m.args[0] {
                     Expr::Lit(l) => match &l.lit {
@@ -539,6 +548,20 @@ impl<'a> Scanner<'a> {
             }
         }
         match name {
+            // `assert!(matches!(x, P), ..)` → `assert_matches!(x, P, ..)` (1.96)
+            "assert" | "debug_assert" if self.wants("assert-matches") => {
+                if let Some(args) = &args
+                    && let Some(Expr::Macro(inner)) = args.first()
+                    && inner.mac.path.segments.last().is_some_and(|s| s.ident == "matches")
+                {
+                    // Not in the prelude: `use std::assert_matches;` (or the full path).
+                    let (path, import) = self.import(&format!("std::{name}_matches"));
+                    let rest: String = args.iter().skip(1).map(|a| format!(", {}", self.src_of(a))).collect();
+                    let new = format!("{path}!({}{rest})", self.src(inner.mac.tokens.span()).trim());
+                    let edits = std::iter::once(self.replace(mac, new)).chain(import).collect();
+                    self.pattern("assert-matches", mac.path.span(), Some(edits));
+                }
+            }
             "try" if self.wants("try-macro") => {
                 if let Ok(e) = mac.parse_body::<Expr>() {
                     let inner = self.src_of(&e);
@@ -1024,4 +1047,17 @@ fn has_uninlined_format_args(fmt_index: usize, args: &Punctuated<Expr, syn::Toke
         && rest.iter().any(
             |e| matches!(e, Expr::Path(p) if p.qself.is_none() && p.path.get_ident().is_some()),
         )
+}
+
+/// `buf[..N]` or `&buf[0..N]`, with `N` an integer literal.
+fn is_leading_range(e: &Expr) -> bool {
+    let e = match e {
+        Expr::Reference(r) => &*r.expr,
+        e => e,
+    };
+    let Expr::Index(i) = e else { return false };
+    matches!(&*i.index, Expr::Range(r)
+        if matches!(r.limits, syn::RangeLimits::HalfOpen(_))
+            && r.start.as_deref().is_none_or(|s| crate::scan::is_int(s, 0))
+            && matches!(r.end.as_deref(), Some(Expr::Lit(l)) if matches!(l.lit, Lit::Int(_))))
 }

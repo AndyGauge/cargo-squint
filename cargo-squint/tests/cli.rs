@@ -337,7 +337,7 @@ fn walk_rules_step_forward_by_release_band() {
 }
 
 #[test]
-fn crates_std_replaced_in_1_85_to_1_98_are_found_where_the_fixture_expects() {
+fn crates_std_replaced_in_1_81_to_1_98_are_found_where_the_fixture_expects() {
     let v = run_json(&fixture("std-recent/Cargo.toml"), &["--fail-on", "off"]);
     let mut found: Vec<(usize, String)> = v["packages"][0]["findings"]
         .as_array()
@@ -367,6 +367,25 @@ fn crates_std_replaced_in_1_85_to_1_98_are_found_where_the_fixture_expects() {
 }
 
 #[test]
+fn assert_matches_rewrites_import_the_macro_and_compile() {
+    let dir = copy_fixture("assert-matches");
+    let out = modernize(&dir, &["--dangerous", "--allow-no-vcs", "--only", "assert-matches"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("Reverted"), "{stderr}");
+    let src = read(&dir, "src/main.rs");
+    for want in [
+        "use std::assert_matches;",
+        "use std::debug_assert_matches;",
+        "assert_matches!(t, Tok::Num(1..=3));",
+        "assert_matches!(t, Tok::Num(_), \"not a number\");",
+        "debug_assert_matches!(t, Tok::Num(n) if n > 0, \"bad {:?}\", t);",
+        "assert!(name.is_empty());",
+    ] {
+        assert!(src.contains(want), "missing `{want}` in:\n{src}");
+    }
+}
+
+#[test]
 fn walk_old_idioms_are_found_and_rewritten_to_code_that_compiles() {
     let v = run_json(&fixture("walk-old/Cargo.toml"), &["--fail-on", "off", "--only", "Walk"]);
     let found = findings(&v);
@@ -378,6 +397,7 @@ fn walk_old_idioms_are_found_and_rewritten_to_code_that_compiles() {
         "walk/filter-map-identity", "walk/and-then-some", "walk/impl-lifetime-elision",
         "walk/rem-euclid", "walk/clamp", "walk/bool-then", "walk/duration-zero", "walk/repeat-n",
         "walk/total-cmp", "walk/error-description-impl", "walk/error-cause-impl",
+        "walk/range-contains", "walk/io-read-to-string", "walk/first-chunk",
     ] {
         assert!(found.iter().any(|(r, _, _)| r == rule), "missing {rule}: {found:#?}");
     }
@@ -393,6 +413,9 @@ fn walk_old_idioms_are_found_and_rewritten_to_code_that_compiles() {
         ".cloned()", ".copied()", "unwrap_or_default()", "Config { name, port }", "&[&str]", "dyn fmt::Display + Send",
         ".or_default()", "o.map(|x| x + 1)", "o.unwrap_or(0)", "while let Some(x) = stack.pop()", "idx.rem_euclid(len)",
         ".then(|| idx)", "Duration::ZERO", "repeat_n(0u8, 3)", "idx.clamp(0, 10)", "Token<'_>",
+        "(b'0'..=b'9').contains(&c)", "(1..LIMIT).contains(&n)", "!(-5..=5).contains(&x)", "(0..10).contains(&n)",
+        "Ok(std::io::read_to_string(&mut self.file)?)",
+        "std::io::read_to_string(std::fs::File::open(path).unwrap()).expect(\"readable\")",
     ] {
         assert!(src.contains(want), "missing `{want}` in:\n{src}");
     }
@@ -404,7 +427,7 @@ fn walk_old_idioms_are_found_and_rewritten_to_code_that_compiles() {
     let left = findings(&run_json(&dir.join("Cargo.toml"), &["--fail-on", "off", "--only", "Walk"]));
     // (The edition step is a manifest nudge, not a rewrite.)
     let left: Vec<_> = left.iter().map(|(r, _, _)| r.as_str()).filter(|r| !r.starts_with("walk/edition")).collect();
-    assert_eq!(left, ["walk/error-cause-impl", "walk/total-cmp"], "{left:#?}");
+    assert_eq!(left, ["walk/error-cause-impl", "walk/first-chunk", "walk/total-cmp"], "{left:#?}");
 }
 
 #[test]

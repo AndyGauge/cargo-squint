@@ -6,6 +6,13 @@ All notable changes to `cargo-squint` are recorded here. The format follows [Kee
 
 ### Added
 
+- New detectors:
+  - `walk/assert-matches`: `assert!(matches!(x, P))` → `assert_matches!(x, P)` (1.96). The fix adds `use std::assert_matches;`, since the macro isn't in the prelude.
+  - `std/core-error`: `#[cfg(feature = "std")] impl std::error::Error` → an ungated `impl core::error::Error` (1.81). Suggestion only.
+  - `walk/range-contains`: `x >= lo && x < hi` → `(lo..hi).contains(&x)` (1.35), and `x < lo || x > hi` → `!(lo..=hi).contains(&x)`. Safe fix; bounds must be literals or constants.
+  - `walk/io-read-to-string`: `let mut s = String::new(); r.read_to_string(&mut s)?;` → `std::io::read_to_string(r)?` (1.65). Safe fix when the string is then returned.
+  - `walk/first-chunk`: `buf[..4].try_into().unwrap()` → `*buf.first_chunk::<4>().unwrap()` (1.77). Suggestion only.
+- A `Walk: Rust 1.90–1.99` band.
 - Rules for crates std replaced in Rust 1.85–1.98: futures' `noop_waker`/`noop_waker_ref` → `Waker::noop()` (1.85, with a fix), `dirs::home_dir`/`home::home_dir` → `std::env::home_dir` (1.87), `fs2`/`fs4` file locking → `File::lock` (1.89), `cfg_if!` → `cfg_select!` (1.95), the `assert_matches` crate → std's `assert_matches!` (1.96), and `itoa::Buffer` → `NumBuffer` (1.98), with dependency rules for `cfg-if`, `assert_matches`, `fs2` and `itoa`.
 - `walk/pin-mut-futures`: `futures::pin_mut!` and `tokio::pin!` → `std::pin::pin!` (1.68). Only `pin-utils` was covered before.
 - `deprecated/cargo-clippy-feature`: Clippy stopped setting `feature = "cargo-clippy"` in 1.83, so `cfg_attr(feature = "cargo-clippy", allow(…))` no longer does anything.

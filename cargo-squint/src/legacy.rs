@@ -200,6 +200,37 @@ impl<'a> Scanner<'a> {
             );
             self.pattern("rem-euclid", b.op.span(), Some(vec![self.replace(b, new)]));
         }
+        // `x >= lo && x < hi` → `(lo..hi).contains(&x)`; `x < lo || x > hi` → `!(lo..=hi).contains(&x)`
+        if let Some(new) = self.range_contains_text(b) {
+            self.pattern("range-contains", b.op.span(), Some(vec![self.replace(b, new)]));
+        }
+    }
+
+    fn range_contains_text(&self, b: &syn::ExprBinary) -> Option<String> {
+        let (Expr::Binary(l), Expr::Binary(r)) = (&*b.left, &*b.right) else {
+            return None;
+        };
+        let (l, r) = (bound_of(l)?, bound_of(r)?);
+        if l.x != r.x || l.below == r.below {
+            return None;
+        }
+        // `below`: the side reading `x < v` / `x <= v`.
+        let (below, above) = if l.below { (l, r) } else { (r, l) };
+        let x = self.src_of(below.x_expr);
+        let (lo, hi) = (self.src_of(above.value), self.src_of(below.value));
+        match b.op {
+            // x >= lo && x < hi  (or x <= hi)
+            BinOp::And(_) if above.inclusive => {
+                let dots = if below.inclusive { "..=" } else { ".." };
+                Some(format!("({lo}{dots}{hi}).contains(&{x})"))
+            }
+            // x < lo || x > hi
+            BinOp::Or(_) if !below.inclusive && !above.inclusive => {
+                let (lo, hi) = (self.src_of(below.value), self.src_of(above.value));
+                Some(format!("!({lo}..={hi}).contains(&{x})"))
+            }
+            _ => None,
+        }
     }
 
     // ------------------------------------------------------------ method calls
@@ -532,6 +563,61 @@ impl<'a> Scanner<'a> {
         self.pattern("while-let-loop", l.loop_token.span, Some(vec![self.replace(l, new)]));
     }
 
+    // ------------------------------------------------------------ blocks
+
+    /// `let mut s = String::new(); r.read_to_string(&mut s)?;` → `std::io::read_to_string(r)?` (1.65).
+    /// Rewritten only when `s` is then the block's value (`s` or `Ok(s)`).
+    pub fn legacy_block(&mut self, b: &syn::Block) {
+        for (i, pair) in b.stmts.windows(2).enumerate() {
+            let [Stmt::Local(l), Stmt::Expr(read, Some(_))] = pair else { continue };
+            let Pat::Ident(var) = &l.pat else { continue };
+            let new_string = l.init.as_ref().is_some_and(|init| {
+                init.diverge.is_none()
+                    && matches!(&*init.expr, Expr::Call(c) if c.args.is_empty()
+                        && matches!(&*c.func, Expr::Path(p) if tokens(&p.path) == "String :: new"))
+            });
+            if var.mutability.is_none() || var.subpat.is_some() || !new_string {
+                continue;
+            }
+            // `r.read_to_string(&mut s)`, then `?`, `.unwrap()` or `.expect(..)`; never `.await`.
+            let (call, after) = match read {
+                Expr::Try(t) => (&*t.expr, "?".to_owned()),
+                Expr::MethodCall(m) if matches!(m.method.to_string().as_str(), "unwrap" | "expect") => {
+                    (&*m.receiver, self.text[self.off(m.receiver.span().end())..self.off(m.span().end())].to_owned())
+                }
+                e => (e, String::new()),
+            };
+            let Expr::MethodCall(call) = call else { continue };
+            let into_var = matches!(call.args.first(), Some(Expr::Reference(r))
+                if r.mutability.is_some() && matches!(&*r.expr, Expr::Path(p) if p.path.is_ident(&var.ident)));
+            if call.method != "read_to_string" || call.args.len() != 1 || !into_var {
+                continue;
+            }
+            // The tail form: the string is the block's value, and nothing else uses it.
+            let edits = match b.stmts.get(i + 2) {
+                Some(Stmt::Expr(tail, None)) if b.stmts.len() == i + 3 => {
+                    let var = var.ident.to_string();
+                    let reader = match strip_parens(&call.receiver) {
+                        // a place: borrow it (`&mut R: Read`), so it isn't moved out of
+                        e @ Expr::Field(_) => format!("&mut {}", self.src_of(e)),
+                        e => self.src_of(e).to_owned(),
+                    };
+                    let value = format!("std::io::read_to_string({reader}){after}");
+                    let new = if tokens(tail) == var {
+                        Some(value)
+                    } else if tokens(tail) == format!("Ok ({var})") {
+                        Some(format!("Ok({value})"))
+                    } else {
+                        None
+                    };
+                    new.map(|n| vec![self.edit(l.span().start(), tail.span().end(), n)])
+                }
+                _ => None,
+            };
+            self.pattern("io-read-to-string", call.method.span(), edits);
+        }
+    }
+
     // ------------------------------------------------------------ items
 
     pub fn legacy_fn(&mut self, block: &syn::Block) {
@@ -613,6 +699,13 @@ impl<'a> Scanner<'a> {
         });
         if !is_std_error {
             return;
+        }
+        // `#[cfg(feature = "std")] impl std::error::Error` → an ungated `impl core::error::Error` (1.81)
+        if let Some(cfg) = i.attrs.iter().find(|a| {
+            a.path().is_ident("cfg")
+                && a.meta.require_list().is_ok_and(|l| tokens(&l.tokens).replace(' ', "") == "feature=\"std\"")
+        }) {
+            self.pattern("cfg-std-error-impl", cfg.span(), None);
         }
         for item in &i.items {
             let syn::ImplItem::Fn(f) = item else { continue };
@@ -716,4 +809,56 @@ fn collect_static_refs(ty: &Type, out: &mut Vec<(LineColumn, LineColumn)>) {
         }
         _ => {}
     }
+}
+
+/// One side of a range check, read as `x OP value`.
+struct Bound<'e> {
+    x: String,
+    x_expr: &'e Expr,
+    value: &'e Expr,
+    /// `x < value` / `x <= value`, rather than `x > value` / `x >= value`.
+    below: bool,
+    inclusive: bool,
+}
+
+/// `x >= lo`, `lo <= x`, `x < hi`, …: a place (a path or field) compared with a bound
+/// that has no side effects (a literal or a constant).
+fn bound_of(b: &syn::ExprBinary) -> Option<Bound<'_>> {
+    let (below, inclusive) = match b.op {
+        BinOp::Lt(_) => (true, false),
+        BinOp::Le(_) => (true, true),
+        BinOp::Gt(_) => (false, false),
+        BinOp::Ge(_) => (false, true),
+        _ => return None,
+    };
+    let (left, right) = (strip_parens(&b.left), strip_parens(&b.right));
+    if is_place(left) && is_bound(right) {
+        Some(Bound { x: tokens(left), x_expr: left, value: right, below, inclusive })
+    } else if is_bound(left) && is_place(right) {
+        Some(Bound { x: tokens(right), x_expr: right, value: left, below: !below, inclusive })
+    } else {
+        None
+    }
+}
+
+/// A variable or field (not a constant).
+fn is_place(e: &Expr) -> bool {
+    matches!(e, Expr::Field(_)) || matches!(e, Expr::Path(_)) && !is_const_like(e)
+}
+
+/// A literal, a negative literal, or a constant (`MAX`, `u8::MAX`, `Self::LIMIT`).
+fn is_bound(e: &Expr) -> bool {
+    match e {
+        Expr::Lit(_) => true,
+        Expr::Unary(u) => matches!(u.op, syn::UnOp::Neg(_)) && matches!(&*u.expr, Expr::Lit(_)),
+        e => is_const_like(e),
+    }
+}
+
+/// An all-caps last path segment, i.e. a constant.
+fn is_const_like(e: &Expr) -> bool {
+    matches!(e, Expr::Path(p) if p.path.segments.last().is_some_and(|s| {
+        let s = s.ident.to_string();
+        s.chars().any(char::is_alphabetic) && !s.chars().any(char::is_lowercase)
+    }))
 }
