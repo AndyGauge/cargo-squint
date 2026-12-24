@@ -1,0 +1,16 @@
+[package]
+name = "std-recent"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+
+[dependencies]
+assert_matches = "1.5"
+cfg-if = "1"
+dirs = "7"
+fs2 = "0.4"
+futures = "0.3"
+itoa = "1"
+tokio = "1"
+
+[workspace]

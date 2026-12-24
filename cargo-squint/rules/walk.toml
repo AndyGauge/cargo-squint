@@ -84,6 +84,17 @@ since_rust = "1.68"
 message = "`pin-utils` is mostly covered by `std::pin::pin!` (1.68). Drop it once the `pin_mut!` calls are gone."
 
 [[rule]]
+id = "walk/pin-mut-futures"
+kind = "macro"
+category = "std"
+plan = "Walk: Rust 1.60–1.69"
+paths = ["{futures,futures_util}::pin_mut", "tokio::pin"]
+since_rust = "1.68"
+message = "`pin_mut!(fut)` / `tokio::pin!(fut)` is `let mut fut = std::pin::pin!(fut);` (1.68)."
+suggestion = "let mut fut = std::pin::pin!(fut);"
+docs = "https://doc.rust-lang.org/std/pin/macro.pin.html"
+
+[[rule]]
 id = "walk/backtrace"
 kind = "path"
 category = "std"

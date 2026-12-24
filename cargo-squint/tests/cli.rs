@@ -203,7 +203,7 @@ fn fix_applies_only_safe_rewrites() {
     let src = read(&dir, "src/main.rs");
     for modern in [
         "matches!(c, 'a'..='z' | 'A'..='Z' | '_')",
-        "let Some(x) = v.first() else { return None };",
+        "let Some(x) = v.first() else { return 0 };",
         "name.as_deref()",
         "usize::MAX",
         "io::Error::other(\"empty line\")",
@@ -215,6 +215,8 @@ fn fix_applies_only_safe_rewrites() {
         assert!(src.contains(modern), "missing {modern:?} in\n{src}");
     }
     assert!(!src.contains("impl Default for ClickState"));
+    // `None => return None` is `?`; `let … else` would be a step back.
+    assert!(src.contains("None => return None,"), "{src}");
     // Dangerous rewrites are left for --dangerous.
     assert!(src.contains("binary.map_or(false, |b| b)"), "{src}");
     assert!(src.contains("COUNT.with(|c| c.set(c.get() + 1))"));
@@ -332,6 +334,36 @@ fn walk_rules_step_forward_by_release_band() {
     // `--only` selects one band at a time.
     let band = findings(&run_json(&fixture("walk/Cargo.toml"), &["--fail-on", "off", "--only", "1.6"]));
     assert!(!band.is_empty() && band.iter().all(|(r, _, _)| r == "walk/os-raw-ffi"), "{band:#?}");
+}
+
+#[test]
+fn crates_std_replaced_in_1_85_to_1_98_are_found_where_the_fixture_expects() {
+    let v = run_json(&fixture("std-recent/Cargo.toml"), &["--fail-on", "off"]);
+    let mut found: Vec<(usize, String)> = v["packages"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["file"] == "src/main.rs" && f["snippet"].as_str().is_some_and(|s| !s.trim_start().starts_with("use ")))
+        .map(|f| (f["line"].as_u64().unwrap() as usize, f["rule"].as_str().unwrap().to_owned()))
+        .collect();
+    found.sort();
+    let src = std::fs::read_to_string(fixture("std-recent/src/main.rs")).unwrap();
+    let expected: Vec<(usize, String)> = src
+        .lines()
+        .enumerate()
+        .filter_map(|(i, l)| Some((i + 1, l.split_once("// expect: ")?.1.trim().to_owned())))
+        .filter(|(_, rule)| rule != "none")
+        .collect();
+    assert_eq!(found, expected);
+    let mut manifest: Vec<&str> = v["packages"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["file"] == "Cargo.toml")
+        .map(|f| f["rule"].as_str().unwrap())
+        .collect();
+    manifest.sort();
+    assert_eq!(manifest, ["std/assert_matches-dep", "std/cfg-if-dep", "std/fs2-dep", "std/itoa-dep"]);
 }
 
 #[test]

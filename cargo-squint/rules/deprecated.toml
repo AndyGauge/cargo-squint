@@ -159,3 +159,19 @@ category = "deprecated"
 plan = "Unmaintained crates"
 crate = "async-std"
 message = "`async-std` has been discontinued; its maintainers recommend `smol`. `tokio` is the other mainstream choice."
+
+[[rule]]
+id = "deprecated/cargo-clippy-feature"
+kind = "attribute"
+category = "deprecated"
+plan = "Deprecated APIs"
+names = ["cfg_attr", "cfg"]
+argument = "feature"
+values = ["cargo-clippy"]
+message = "Clippy no longer sets `feature = \"cargo-clippy\"` (removed in Clippy 1.83), so this never applies. Lint attributes take tool paths directly: `#[allow(clippy::lint)]`, and `cfg(clippy)` for code only Clippy should see."
+suggestion = "#![allow(clippy::float_cmp)]"
+docs = "https://blog.rust-lang.org/2024/02/28/Clippy-deprecating-feature-cargo-clippy.html"
+[[rule.examples]]
+before = "#![cfg_attr(feature = \"cargo-clippy\", allow(clippy::float_cmp))]"
+after = "#![allow(clippy::float_cmp)]"
+source = "intl_pluralrules 7.0.2, src/rules.rs:2"

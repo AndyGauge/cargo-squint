@@ -25,9 +25,9 @@ fn is_ident(c: char) -> bool {
     matches!(c, 'a'..='z' | 'A'..='Z' | '_')
 }
 
-fn first(v: &[u32]) -> Option<u32> {
-    let Some(x) = v.first() else { return None };
-    Some(*x)
+fn first(v: &[u32]) -> u32 {
+    let Some(x) = v.first() else { return 0 };
+    *x
 }
 
 fn parse(line: &str, name: Option<String>, binary: Option<bool>) -> io::Result<()> {
