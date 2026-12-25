@@ -87,6 +87,19 @@ pub const PATTERNS: &[&str] = &[
     "ip-constants",
     "fs-read-write",
     "c-str-literal",
+    "int-bits",
+    "tau",
+    "div-ceil",
+    "abs-diff",
+    "ilog2",
+    "stream-position",
+    "find-map",
+    "flat-map-identity",
+    "eprintln",
+    "get-or-insert-default",
+    "file-create-new",
+    "cfg-boolean",
+    "dotdotdot-range",
 ];
 
 /// A source file the scanner could not read or parse. Nothing in it was checked.
@@ -918,6 +931,10 @@ pub(crate) struct Scanner<'a> {
     /// Inside a `const fn`, a `const`/`static` initializer or a `const { … }` block, where `?`
     /// and trait methods aren't available.
     pub in_const: bool,
+    /// The innermost named function being visited.
+    pub fn_name: Option<String>,
+    /// Expressions followed by `.await` (by start position).
+    pub awaited: HashSet<(usize, usize)>,
 }
 
 impl<'a> Scanner<'a> {
@@ -953,6 +970,8 @@ impl<'a> Scanner<'a> {
             attr_on: None,
             closures: 0,
             in_const: false,
+            awaited: HashSet::new(),
+            fn_name: None,
         };
         for leaf in &uses {
             let names: Vec<String> = leaf.segs.iter().map(|s| s.0.clone()).collect();
@@ -1691,6 +1710,17 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         self.closures -= 1;
     }
 
+    fn visit_expr_await(&mut self, a: &'ast syn::ExprAwait) {
+        let s = a.base.span().start();
+        self.awaited.insert((s.line, s.column));
+        visit::visit_expr_await(self, a);
+    }
+
+    fn visit_expr_range(&mut self, r: &'ast syn::ExprRange) {
+        self.legacy_range(r);
+        visit::visit_expr_range(self, r);
+    }
+
     fn visit_expr_unsafe(&mut self, u: &'ast syn::ExprUnsafe) {
         self.legacy_unsafe(u);
         visit::visit_expr_unsafe(self, u);
@@ -1698,16 +1728,22 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
 
     fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
         self.legacy_fn(&f.block);
+        let outer = self.fn_name.replace(f.sig.ident.to_string());
         self.in_fn(f.sig.constness.is_some(), |s| visit::visit_item_fn(s, f));
+        self.fn_name = outer;
     }
 
     fn visit_impl_item_fn(&mut self, f: &'ast syn::ImplItemFn) {
         self.legacy_fn(&f.block);
+        let outer = self.fn_name.replace(f.sig.ident.to_string());
         self.in_fn(f.sig.constness.is_some(), |s| visit::visit_impl_item_fn(s, f));
+        self.fn_name = outer;
     }
 
     fn visit_trait_item_fn(&mut self, f: &'ast syn::TraitItemFn) {
+        let outer = self.fn_name.replace(f.sig.ident.to_string());
         self.in_fn(f.sig.constness.is_some(), |s| visit::visit_trait_item_fn(s, f));
+        self.fn_name = outer;
     }
 
     fn visit_item_const(&mut self, c: &'ast syn::ItemConst) {
@@ -1819,6 +1855,7 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
                 );
             }
         }
+        self.legacy_attr(attr);
         if matches!(attr.style, syn::AttrStyle::Inner(_)) && attr.path().is_ident("feature") {
             self.feature_gates(attr);
         }

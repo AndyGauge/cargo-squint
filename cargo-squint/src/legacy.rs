@@ -6,7 +6,7 @@
 //! method named `filter` or `unwrap_or` might not be the std one, so `--dangerous`
 //! lets `cargo check` have the last word.
 
-use crate::rewrite::is_diverging;
+use crate::rewrite::{INTS, cfg_boolean, is_diverging};
 use crate::scan::{Edit, Scanner, is_int, is_tight, mentions};
 use proc_macro2::LineColumn;
 use syn::spanned::Spanned;
@@ -204,6 +204,131 @@ impl<'a> Scanner<'a> {
         if let Some(new) = self.range_contains_text(b) {
             self.pattern("range-contains", b.op.span(), Some(vec![self.replace(b, new)]));
         }
+        if matches!(b.op, BinOp::Mul(_)) {
+            for (lit, other) in [(&*b.left, &*b.right), (&*b.right, &*b.left)] {
+                // `size_of::<u32>() * 8` → `u32::BITS as usize` (1.53)
+                if is_int(lit, 8)
+                    && let Some(ty) = self.size_of_int(other)
+                {
+                    // `as usize <` would read as generics: keep it in parentheses there.
+                    let next = self.text[self.off(b.span().end())..].trim_start();
+                    let new = if next.starts_with('<') {
+                        format!("({ty}::BITS as usize)")
+                    } else {
+                        format!("{ty}::BITS as usize")
+                    };
+                    self.pattern("int-bits", b.op.span(), Some(vec![self.replace(b, new)]));
+                }
+                // `2.0 * PI` → `TAU` (1.47)
+                if is_two(lit)
+                    && let Expr::Path(pi) = strip_parens(other)
+                    && let Some(f) = self.resolve_expr_path(other)
+                    && let [krate, float, consts, last] = f.iter().map(String::as_str).collect::<Vec<_>>()[..]
+                    && matches!(krate, "std" | "core")
+                    && matches!(float, "f32" | "f64")
+                    && consts == "consts"
+                    && last == "PI"
+                {
+                    let edits = if pi.path.segments.len() == 1 {
+                        let (tau, import) = self.import(&format!("{krate}::{float}::consts::TAU"));
+                        std::iter::once(self.replace(b, tau)).chain(import).collect()
+                    } else {
+                        let written = self.src_of(other);
+                        vec![self.replace(b, format!("{}TAU", written.strip_suffix("PI").unwrap_or(written)))]
+                    };
+                    self.pattern("tau", b.op.span(), Some(edits));
+                }
+            }
+        }
+        // `(a + b - 1) / b` → `a.div_ceil(b)`, `(a + 7) / 8` → `a.div_ceil(8)` (1.73)
+        if matches!(b.op, BinOp::Div(_))
+            && let Expr::Paren(p) = &*b.left
+            && let Some(x) = ceil_numerator(&p.expr, &b.right)
+        {
+            let new = format!("{}.div_ceil({})", self.paren_if_loose(x), self.src_of(&*b.right));
+            let edits = self.unless_defining("div_ceil", vec![self.replace(b, new)]);
+            self.pattern("div-ceil", b.op.span(), edits);
+        }
+        // `63 - x.leading_zeros()` → `x.ilog2()` (1.67). No fix: `31 - x.leading_zeros()` on a
+        // `u64` compiles too, and means something else.
+        if matches!(b.op, BinOp::Sub(_))
+            && [7, 15, 31, 63, 127].iter().any(|n| is_int(&b.left, *n))
+            && let Expr::MethodCall(m) = &*b.right
+            && m.method == "leading_zeros"
+            && m.args.is_empty()
+        {
+            self.pattern("ilog2", b.op.span(), None);
+        }
+    }
+
+    /// `OpenOptions::new()` / `File::options()` with exactly `.write(true)` and `.create_new(true)`
+    /// (and maybe `.create(true)`, which `create_new` overrides), in any order.
+    fn is_create_new_chain(&self, mut e: &Expr) -> bool {
+        let mut calls = Vec::new();
+        while let Expr::MethodCall(m) = e {
+            let on = matches!(m.args.first(), Some(Expr::Lit(l)) if matches!(l.lit, Lit::Bool(ref b) if b.value));
+            if m.args.len() != 1 || !on || !matches!(m.method.to_string().as_str(), "write" | "create_new" | "create") {
+                return false;
+            }
+            calls.push(m.method.to_string());
+            e = &m.receiver;
+        }
+        let Expr::Call(root) = e else { return false };
+        let rooted = root.args.is_empty()
+            && self.resolve_expr_path(&root.func).is_some_and(|f| {
+                f == ["std", "fs", "OpenOptions", "new"] || f == ["std", "fs", "File", "options"]
+            });
+        rooted && calls.iter().any(|c| c == "write") && calls.iter().any(|c| c == "create_new")
+    }
+
+    /// `writeln!(io::stderr(), "…", x)` → `eprintln!("…", x)`; `write!` → `eprint!`, and
+    /// `io::stdout()` → `println!` / `print!`.
+    fn eprint_text(&self, mac: &syn::Macro) -> Option<String> {
+        let name = mac.path.get_ident()?.to_string();
+        let line = match name.as_str() {
+            "writeln" => "ln",
+            "write" => "",
+            _ => return None,
+        };
+        let args = mac
+            .parse_body_with(syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated)
+            .ok()?;
+        let target = match args.first()? {
+            Expr::Reference(r) if r.mutability.is_some() => &*r.expr,
+            e => e,
+        };
+        let Expr::Call(c) = target else { return None };
+        let stream = match self.resolve_expr_path(&c.func)?.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+            ["std", "io", "stderr"] => "e",
+            ["std", "io", "stdout"] => "",
+            _ => return None,
+        };
+        if !c.args.is_empty() || (line.is_empty() && args.len() < 2) {
+            return None;
+        }
+        let rest = match args.iter().nth(1) {
+            Some(fmt) => self.text[self.off(fmt.span().start())..self.off(mac.tokens.span().end())].trim_end(),
+            None => "",
+        };
+        Some(format!("{stream}print{line}!({rest})"))
+    }
+
+    /// No fix inside a function named like the replacement: that's how the replacement is
+    /// often defined (`fn flatten(..) { ..flat_map(|n| n) }`), and the fix would call itself.
+    fn unless_defining(&self, replacement: &str, edits: Vec<Edit>) -> Option<Vec<Edit>> {
+        (self.fn_name.as_deref() != Some(replacement)).then_some(edits)
+    }
+
+    /// `size_of::<u32>()` (any `mem::`/`std::mem::` prefix) → `u32`.
+    fn size_of_int(&self, e: &Expr) -> Option<String> {
+        let Expr::Call(c) = strip_parens(e) else { return None };
+        let Expr::Path(p) = &*c.func else { return None };
+        let f = self.resolve_expr_path(&c.func)?;
+        let known = matches!(f.iter().map(String::as_str).collect::<Vec<_>>()[..], ["std" | "core", "mem", "size_of"] | ["size_of"]);
+        let syn::PathArguments::AngleBracketed(args) = &p.path.segments.last()?.arguments else { return None };
+        let [syn::GenericArgument::Type(Type::Path(ty))] = args.args.iter().collect::<Vec<_>>()[..] else { return None };
+        let ty = ty.path.get_ident()?.to_string();
+        (known && c.args.is_empty() && INTS.contains(&ty.as_str())).then_some(ty)
     }
 
     fn range_contains_text(&self, b: &syn::ExprBinary) -> Option<String> {
@@ -238,6 +363,61 @@ impl<'a> Scanner<'a> {
     pub fn legacy_method(&mut self, m: &syn::ExprMethodCall, name: &str) {
         let tail = |s: &Self, from: LineColumn, new: String| vec![s.edit(from, m.span().end(), new)];
         match (name, m.args.len()) {
+            // `.filter_map(f).next()` → `.find_map(f)` (1.30)
+            ("next", 0)
+                if let Expr::MethodCall(f) = &*m.receiver
+                    && f.method == "filter_map"
+                    && f.args.len() == 1 =>
+            {
+                let new = format!("find_map({})", self.src_of(&f.args[0]));
+                let edits = self.unless_defining("find_map", tail(self, f.method.span().start(), new));
+                self.pattern("find-map", f.method.span(), edits);
+            }
+            // `.flat_map(|x| x)` → `.flatten()` (1.29)
+            ("flat_map", 1)
+                if let Expr::Closure(c) = &m.args[0]
+                    && let [Pat::Ident(p)] = c.inputs.iter().collect::<Vec<_>>().as_slice()
+                    && is_ident(body_expr(&c.body), &p.ident.to_string()) =>
+            {
+                let edits = self.unless_defining("flatten", tail(self, m.method.span().start(), "flatten()".into()));
+                self.pattern("flat-map-identity", m.method.span(), edits);
+            }
+            // `f.seek(SeekFrom::Current(0))` → `f.stream_position()` (1.51)
+            ("seek", 1)
+                if let Expr::Call(c) = &m.args[0]
+                    && c.args.len() == 1
+                    && is_int(&c.args[0], 0)
+                    && self.resolve_expr_path(&c.func).is_some_and(|f| f == ["std", "io", "SeekFrom", "Current"]) =>
+            {
+                let s = m.span().start();
+                // An async `seek(..).await` may be a trait without `stream_position`.
+                if !self.awaited.contains(&(s.line, s.column)) {
+                    let edits = tail(self, m.method.span().start(), "stream_position()".into());
+                    let edits = self.unless_defining("stream_position", edits);
+                    self.pattern("stream-position", m.method.span(), edits);
+                }
+            }
+            // `o.get_or_insert_with(Default::default)` → `o.get_or_insert_default()` (1.83)
+            ("get_or_insert_with", 1) if is_default_fn(&m.args[0]) => {
+                let edits = tail(self, m.method.span().start(), "get_or_insert_default()".into());
+                let edits = self.unless_defining("get_or_insert_default", edits);
+                self.pattern("get-or-insert-default", m.method.span(), edits);
+            }
+            // `OpenOptions::new().write(true).create_new(true).open(p)` → `File::create_new(p)` (1.77)
+            ("open", 1) if self.is_create_new_chain(&m.receiver) => {
+                let (file, import) = self.import("std::fs::File");
+                let new = format!("{file}::create_new({})", self.src_of(&m.args[0]));
+                let edits = std::iter::once(self.replace(m, new)).chain(import).collect();
+                let edits = self.unless_defining("create_new", edits);
+                self.pattern("file-create-new", m.method.span(), edits);
+            }
+            // `writeln!(io::stderr(), …).unwrap()` → `eprintln!(…)` (1.19)
+            ("unwrap" | "expect", _)
+                if let Expr::Macro(mac) = &*m.receiver
+                    && let Some(new) = self.eprint_text(&mac.mac) =>
+            {
+                self.pattern("eprintln", mac.mac.path.span(), Some(vec![self.replace(m, new)]));
+            }
             ("next", 0) => {
                 if let Expr::MethodCall(f) = &*m.receiver
                     && f.method == "filter"
@@ -471,6 +651,48 @@ impl<'a> Scanner<'a> {
         }
     }
 
+    /// `#[cfg(any())]` → `#[cfg(false)]`, `#[cfg_attr(all(), …)]` → `#[cfg_attr(true, …)]` (1.88)
+    pub fn legacy_attr(&mut self, attr: &syn::Attribute) {
+        let syn::Meta::List(list) = &attr.meta else { return };
+        let span = list.tokens.span();
+        let (start, end) = (self.off(span.start()), self.off(span.end()));
+        let pred_end = if attr.path().is_ident("cfg") {
+            end
+        } else if attr.path().is_ident("cfg_attr") {
+            // the predicate ends at the first top-level comma
+            let mut depth = 0i32;
+            let Some(comma) = self.text[start..end].char_indices().find_map(|(i, c)| {
+                match c {
+                    '(' | '[' | '{' => depth += 1,
+                    ')' | ']' | '}' => depth -= 1,
+                    ',' if depth == 0 => return Some(i),
+                    _ => {}
+                }
+                None
+            }) else {
+                return;
+            };
+            start + comma
+        } else {
+            return;
+        };
+        if let Some(new) = cfg_boolean(&self.text[start..pred_end]) {
+            let trimmed = self.text[start..pred_end].trim_end();
+            let edits = vec![self.edit_offsets(start, start + trimmed.len(), new)];
+            self.pattern("cfg-boolean", attr.path().span(), Some(edits));
+        }
+    }
+
+    /// `a...b` in a pattern → `a..=b` (`...` warns since 1.37, an error in edition 2021).
+    pub fn legacy_range(&mut self, r: &syn::ExprRange) {
+        if let syn::RangeLimits::Closed(dots) = &r.limits
+            && self.src(dots.span()) == "..."
+        {
+            let edits = vec![self.edit(dots.span().start(), dots.span().end(), "..=")];
+            self.pattern("dotdotdot-range", dots.span(), Some(edits));
+        }
+    }
+
     /// `unsafe { CStr::from_bytes_with_nul_unchecked(b"foo\0") }` → `c"foo"` (1.77)
     pub fn legacy_unsafe(&mut self, u: &syn::ExprUnsafe) {
         if let Some(Expr::Call(c)) = single_expr(&u.block)
@@ -548,6 +770,33 @@ impl<'a> Scanner<'a> {
 
     pub fn legacy_if(&mut self, i: &syn::ExprIf) {
         self.manual_strip(i);
+        // `if a > b { a - b } else { b - a }` → `a.abs_diff(b)` (1.60). No fix: floats have no
+        // `abs_diff`, and on signed integers it returns the unsigned type.
+        if let (Expr::Binary(cond), Some((_, els))) = (&*i.cond, &i.else_branch)
+            && let (Some(Expr::Binary(then)), Expr::Block(els)) = (single_expr(&i.then_branch), &**els)
+            && let Some(Expr::Binary(other)) = single_expr(&els.block)
+            && matches!((then.op, other.op), (BinOp::Sub(_), BinOp::Sub(_)))
+            && is_place(&cond.left)
+            && is_place(&cond.right)
+            && !is_float_lit(&cond.left)
+            && !is_float_lit(&cond.right)
+        {
+            let (a, b) = (tokens(&cond.left), tokens(&cond.right));
+            let (big, small) = match cond.op {
+                BinOp::Gt(_) | BinOp::Ge(_) => (&a, &b),
+                BinOp::Lt(_) | BinOp::Le(_) => (&b, &a),
+                _ => (&a, &a),
+            };
+            if big != small
+                && tokens(&then.left) == *big
+                && tokens(&then.right) == *small
+                && tokens(&other.left) == *small
+                && tokens(&other.right) == *big
+            {
+                self.pattern("abs-diff", i.if_token.span, None);
+                return;
+            }
+        }
         // `if let Some(x) = e { x } else { return None }` → `e?`
         if let (Expr::Let(l), Some((_, els))) = (&*i.cond, &i.else_branch)
             && let Pat::TupleStruct(ts) = &*l.pat
@@ -1199,6 +1448,57 @@ fn into_keys_call(m: &syn::ExprMethodCall) -> Option<(&syn::ExprMethodCall, &'st
         Some((r, "into_values"))
     } else {
         None
+    }
+}
+
+/// `2`, `2.0`, `2f64`, `2.0_f32`.
+fn is_two(e: &Expr) -> bool {
+    match e {
+        Expr::Lit(syn::ExprLit { lit: Lit::Float(f), .. }) => f.base10_parse::<f64>().ok() == Some(2.0),
+        Expr::Lit(syn::ExprLit { lit: Lit::Int(i), .. }) => i.base10_parse::<u64>().ok() == Some(2),
+        _ => false,
+    }
+}
+
+fn is_float_lit(e: &Expr) -> bool {
+    matches!(e, Expr::Lit(syn::ExprLit { lit: Lit::Float(_), .. }))
+}
+
+/// The `a` of a ceiling division's numerator: `a + b - 1` or `a + (b - 1)` over `b`, or
+/// `a + 7` over `8`.
+fn ceil_numerator<'e>(num: &'e Expr, den: &Expr) -> Option<&'e Expr> {
+    let Expr::Binary(top) = num else { return None };
+    let den_t = tokens(den);
+    match top.op {
+        // (a + b) - 1
+        BinOp::Sub(_) if is_int(&top.right, 1) => {
+            let Expr::Binary(add) = &*top.left else { return None };
+            if !matches!(add.op, BinOp::Add(_)) {
+                return None;
+            }
+            if tokens(&add.right) == den_t {
+                Some(&add.left)
+            } else if tokens(&add.left) == den_t {
+                Some(&add.right)
+            } else {
+                None
+            }
+        }
+        BinOp::Add(_) => {
+            // a + (b - 1)
+            if let Expr::Paren(p) = &*top.right
+                && let Expr::Binary(sub) = &*p.expr
+                && matches!(sub.op, BinOp::Sub(_))
+                && is_int(&sub.right, 1)
+                && tokens(&sub.left) == den_t
+            {
+                return Some(&top.left);
+            }
+            // a + 7 over 8
+            let n = int_value(den)?;
+            (n > 1 && int_value(&top.right) == Some(n - 1) && !matches!(&*top.left, Expr::Lit(_))).then_some(&*top.left)
+        }
+        _ => None,
     }
 }
 

@@ -503,6 +503,59 @@ fn question_mark_fs_ip_keys_and_c_str_detectors_fire_and_their_fixes_compile() {
 }
 
 #[test]
+fn small_one_call_replacements_fire_where_expected_and_their_fixes_compile() {
+    let v = run_json(&fixture("small-steps/Cargo.toml"), &["--fail-on", "off", "--only", "walk/"]);
+    let mut found: Vec<(usize, String)> = v["packages"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| !f["rule"].as_str().unwrap().starts_with("walk/edition"))
+        .map(|f| (f["line"].as_u64().unwrap() as usize, f["rule"].as_str().unwrap().to_owned()))
+        .collect();
+    found.sort();
+    assert_eq!(found, expected_findings(&fixture("small-steps/src/main.rs")));
+
+    let dir = copy_fixture("small-steps");
+    let out = modernize(&dir, &["--dangerous", "--allow-no-vcs"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("Reverted"), "{stderr}");
+    let src = read(&dir, "src/main.rs");
+    for want in [
+        "const WORD: usize = usize::BITS as usize;",
+        "let wide = (u64::BITS as usize) < bits;",
+        "8 * mem::size_of::<Angle>()",
+        "#[cfg(false)]",
+        "#[cfg_attr(true, derive(Debug))]",
+        "#[cfg_attr(any(unix, windows), derive(Clone))]",
+        "if cfg!(true) {",
+        ".find_map(|w| w.parse().ok());",
+        "groups.into_iter().flatten()",
+        "eprintln!(\"error: {e}\");",
+        "print!(\"done\\n\");",
+        "let _ = writeln!(io::stderr(), \"ignored\");",
+        "b'0'..=b'9' => \"digit\"",
+        "let full = TAU;",
+        "use std::f64::consts::TAU;",
+        "let narrow = std::f32::consts::TAU;",
+        "let pos = c.stream_position()?;",
+        "c.seek(SeekFrom::End(0))?",
+        "self.0.seek(SeekFrom::Current(0))",
+        "self.0.into_iter().flat_map(|v| v)",
+        "if a > b { a - b } else { b - a }",
+        "let pages = len.div_ceil(PAGE);",
+        "let bytes = len.div_ceil(8);",
+        "(len + 1) / 3",
+        "63 - n.leading_zeros()",
+        "let f = File::create_new(path)?;",
+        "OpenOptions::new().append(true).create_new(true).open(path)",
+        "cache.get_or_insert_default().push(1);",
+        "cache.get_or_insert_with(|| vec![0])",
+    ] {
+        assert!(src.contains(want), "missing `{want}` in:\n{src}");
+    }
+}
+
+#[test]
 fn walk_old_idioms_are_found_and_rewritten_to_code_that_compiles() {
     let v = run_json(&fixture("walk-old/Cargo.toml"), &["--fail-on", "off", "--only", "Walk"]);
     let found = findings(&v);

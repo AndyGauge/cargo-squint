@@ -868,3 +868,199 @@ docs = "https://doc.rust-lang.org/reference/tokens.html#c-string-and-raw-c-strin
 before = "let name = CStr::from_bytes_with_nul(b\"utimensat\\0\").unwrap();"
 after = "let name = c\"utimensat\";"
 source = "Rust 1.77 release notes: \"Stabilize C-string literals\""
+
+[[rule]]
+id = "walk/flat-map-identity"
+fix = "safe"
+kind = "pattern"
+pattern = "flat-map-identity"
+category = "rusty"
+plan = "Walk: Rust 1.0–1.29"
+since_rust = "1.29"
+message = "`.flat_map(|x| x)` is `.flatten()` (1.29)."
+docs = "https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.flatten"
+[[rule.examples]]
+before = "groups.into_iter().flat_map(|g| g)"
+after = "groups.into_iter().flatten()"
+source = "Rust 1.29 release notes: `Iterator::flatten` stabilized"
+
+[[rule]]
+id = "walk/eprintln"
+fix = "safe"
+kind = "pattern"
+pattern = "eprintln"
+category = "rusty"
+plan = "Walk: Rust 1.0–1.29"
+since_rust = "1.19"
+message = "`writeln!(io::stderr(), …).unwrap()` is `eprintln!(…)` (1.19), and `io::stdout()` is `println!`. Both panic on a write error, as the `unwrap` did."
+docs = "https://doc.rust-lang.org/std/macro.eprintln.html"
+[[rule.examples]]
+before = "writeln!(std::io::stderr(), \"error: {}\", e).unwrap();"
+after = "eprintln!(\"error: {}\", e);"
+source = "Rust 1.19 release notes: \"`eprint!` and `eprintln!` macros added to prelude\""
+
+[[rule]]
+id = "walk/dotdotdot-range"
+fix = "safe"
+kind = "pattern"
+pattern = "dotdotdot-range"
+category = "idiom"
+level = "warn"
+plan = "Walk: Rust 1.0–1.29"
+since_rust = "1.26"
+message = "`a...b` range patterns are deprecated (a warning since 1.37, an error in edition 2021). Write `a..=b` (1.26)."
+docs = "https://doc.rust-lang.org/edition-guide/rust-2021/warnings-promoted-to-error.html"
+[[rule.examples]]
+before = "0x1100...0x11FF => Orientation::Upright,"
+after = "0x1100..=0x11FF => Orientation::Upright,"
+source = "unicode-vo 0.1.0, src/lib.rs:63"
+
+[[rule]]
+id = "walk/find-map"
+fix = "safe"
+kind = "pattern"
+pattern = "find-map"
+category = "rusty"
+plan = "Walk: Rust 1.30–1.49"
+since_rust = "1.30"
+message = "`.filter_map(f).next()` is `.find_map(f)` (1.30)."
+docs = "https://doc.rust-lang.org/std/iter/trait.Iterator.html#method.find_map"
+[[rule.examples]]
+before = "args.iter().filter_map(|a| a.strip_prefix(\"--out=\")).next()"
+after = "args.iter().find_map(|a| a.strip_prefix(\"--out=\"))"
+source = "Rust 1.30 release notes: `Iterator::find_map` stabilized"
+
+[[rule]]
+id = "walk/tau"
+fix = "safe"
+kind = "pattern"
+pattern = "tau"
+category = "rusty"
+plan = "Walk: Rust 1.30–1.49"
+since_rust = "1.47"
+message = "`2.0 * PI` is `TAU` (1.47), bit for bit."
+docs = "https://doc.rust-lang.org/std/f64/consts/constant.TAU.html"
+[[rule.examples]]
+before = "let angle = 2.0 * std::f64::consts::PI * t;"
+after = "let angle = std::f64::consts::TAU * t;"
+source = "Rust 1.47 release notes: `f32::TAU`, `f64::TAU` stabilized"
+
+[[rule]]
+id = "walk/stream-position"
+fix = "safe"
+kind = "pattern"
+pattern = "stream-position"
+owner = ["std::io::Seek"]
+category = "rusty"
+plan = "Walk: Rust 1.50–1.59"
+since_rust = "1.51"
+message = "`seek(SeekFrom::Current(0))` is `stream_position()` (1.51)."
+docs = "https://doc.rust-lang.org/std/io/trait.Seek.html#method.stream_position"
+[[rule.examples]]
+before = "let pos = file.seek(SeekFrom::Current(0))?;"
+after = "let pos = file.stream_position()?;"
+source = "Rust 1.51 release notes: `Seek::stream_position` stabilized"
+
+[[rule]]
+id = "walk/int-bits"
+fix = "safe"
+kind = "pattern"
+pattern = "int-bits"
+category = "rusty"
+plan = "Walk: Rust 1.50–1.59"
+since_rust = "1.53"
+message = "`size_of::<u32>() * 8` is `u32::BITS` (1.53). `BITS` is a `u32`, so the fix adds `as usize`."
+docs = "https://doc.rust-lang.org/std/primitive.u32.html#associatedconstant.BITS"
+[[rule.examples]]
+before = "const WORD: usize = core::mem::size_of::<usize>() * 8;"
+after = "const WORD: usize = usize::BITS as usize;"
+source = "Rust 1.53 release notes: \"Add the `BITS` associated constant to all numeric types\""
+
+[[rule]]
+id = "walk/abs-diff"
+kind = "pattern"
+pattern = "abs-diff"
+category = "rusty"
+plan = "Walk: Rust 1.60–1.69"
+since_rust = "1.60"
+message = "`if a > b { a - b } else { b - a }` is `a.abs_diff(b)` (1.60). On signed integers it returns the unsigned type, and floats don't have it, so there's no automatic fix."
+docs = "https://doc.rust-lang.org/std/primitive.u32.html#method.abs_diff"
+[[rule.examples]]
+before = "let gap = if now > then { now - then } else { then - now };"
+after = "let gap = now.abs_diff(then);"
+source = "Rust 1.60 release notes: `{integer}::abs_diff` stabilized"
+
+[[rule]]
+id = "walk/ilog2"
+kind = "pattern"
+pattern = "ilog2"
+category = "rusty"
+plan = "Walk: Rust 1.60–1.69"
+since_rust = "1.67"
+message = "`63 - x.leading_zeros()` is `x.ilog2()` (1.67) when 63 matches `x`'s width; `checked_ilog2` returns `None` for zero instead of underflowing. No automatic fix: a mismatched width compiles either way."
+docs = "https://doc.rust-lang.org/std/primitive.u64.html#method.ilog2"
+[[rule.examples]]
+before = "let bits = 63 - n.leading_zeros();"
+after = "let bits = n.ilog2();"
+source = "Rust 1.67 release notes: `{integer}::ilog2` stabilized"
+
+[[rule]]
+id = "walk/div-ceil"
+fix = "dangerous"
+kind = "pattern"
+pattern = "div-ceil"
+category = "rusty"
+plan = "Walk: Rust 1.70–1.79"
+since_rust = "1.73"
+message = "`(a + b - 1) / b` is `a.div_ceil(b)` (1.73), which can't overflow near the type's maximum. It's for unsigned integers only, so the fix needs `--dangerous`."
+docs = "https://doc.rust-lang.org/std/primitive.u32.html#method.div_ceil"
+[[rule.examples]]
+before = "let pages = (len + PAGE - 1) / PAGE;"
+after = "let pages = len.div_ceil(PAGE);"
+source = "Rust 1.73 release notes: unsigned `{integer}::div_ceil` stabilized"
+
+[[rule]]
+id = "walk/file-create-new"
+fix = "safe"
+kind = "pattern"
+pattern = "file-create-new"
+category = "rusty"
+plan = "Walk: Rust 1.70–1.79"
+since_rust = "1.77"
+message = "`OpenOptions::new().write(true).create_new(true).open(p)` is `File::create_new(p)` (1.77)."
+docs = "https://doc.rust-lang.org/std/fs/struct.File.html#method.create_new"
+[[rule.examples]]
+before = "let f = OpenOptions::new().write(true).create_new(true).open(&path)?;"
+after = "let f = File::create_new(&path)?;"
+source = "Rust 1.77 release notes: `File::create_new` stabilized"
+
+[[rule]]
+id = "walk/get-or-insert-default"
+fix = "safe"
+kind = "pattern"
+pattern = "get-or-insert-default"
+owner = ["core::option::Option"]
+category = "rusty"
+plan = "Walk: Rust 1.80–1.89"
+since_rust = "1.83"
+message = "`get_or_insert_with(Default::default)` is `get_or_insert_default()` (1.83)."
+docs = "https://doc.rust-lang.org/std/option/enum.Option.html#method.get_or_insert_default"
+[[rule.examples]]
+before = "self.cache.get_or_insert_with(Default::default)"
+after = "self.cache.get_or_insert_default()"
+source = "Rust 1.83 release notes: `Option::get_or_insert_default` stabilized"
+
+[[rule]]
+id = "walk/cfg-boolean"
+fix = "safe"
+kind = "pattern"
+pattern = "cfg-boolean"
+category = "rusty"
+plan = "Walk: Rust 1.80–1.89"
+since_rust = "1.88"
+message = "`cfg(any())` is `cfg(false)` and `cfg(all())` is `cfg(true)` (1.88), in `#[cfg]`, `#[cfg_attr]` and `cfg!`."
+docs = "https://github.com/rust-lang/rust/pull/138632"
+[[rule.examples]]
+before = "#[cfg(any())]"
+after = "#[cfg(false)]"
+source = "Rust 1.88 release notes: \"Stabilize `#![feature(cfg_boolean_literals)]`\""

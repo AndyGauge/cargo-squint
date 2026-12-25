@@ -12,7 +12,7 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Expr, Lit, Pat, Stmt};
 
-const INTS: [&str; 12] = [
+pub(crate) const INTS: [&str; 12] = [
     "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
 ];
 
@@ -636,6 +636,13 @@ impl<'a> Scanner<'a> {
                 self.pattern("inline-format-args", mac.path.span(), edits);
             }
         }
+        // `cfg!(any())` → `cfg!(false)` (1.88)
+        if name == "cfg"
+            && let Some(new) = cfg_boolean(self.src(mac.tokens.span()))
+        {
+            let edits = vec![self.edit(mac.tokens.span().start(), mac.tokens.span().end(), new)];
+            self.pattern("cfg-boolean", mac.path.span(), Some(edits));
+        }
         match name {
             // `assert!(matches!(x, P), ..)` → `assert_matches!(x, P, ..)` (1.96)
             "assert" | "debug_assert" if self.wants("assert-matches") => {
@@ -841,6 +848,16 @@ fn strip_parens(e: &Expr) -> &Expr {
     match e {
         Expr::Paren(p) => strip_parens(&p.expr),
         e => e,
+    }
+}
+
+/// `any()` → `false`, `all()` → `true`, and `not(…)` of those, as a `cfg` predicate.
+pub(crate) fn cfg_boolean(pred: &str) -> Option<&'static str> {
+    let p: String = pred.chars().filter(|c| !c.is_whitespace()).collect();
+    match p.as_str() {
+        "any()" | "not(all())" => Some("false"),
+        "all()" | "not(any())" => Some("true"),
+        _ => None,
     }
 }
 
