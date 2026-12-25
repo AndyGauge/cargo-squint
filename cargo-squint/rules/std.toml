@@ -290,6 +290,17 @@ message = "`mem::uninitialized` is deprecated and almost always UB. Use `MaybeUn
 docs = "https://doc.rust-lang.org/std/mem/union.MaybeUninit.html"
 
 [[rule]]
+id = "std/vec-from-elem"
+kind = "path"
+category = "idiom"
+plan = "Deprecated std APIs"
+paths = ["{std,alloc}::vec::from_elem"]
+since_rust = "1.101"
+message = "`vec::from_elem` was an implementation detail of `vec!`, wrongly marked stable; it's deprecated in Rust 1.101 and will be removed. Write `vec![x; n]`."
+suggestion = "vec![x; n]"
+docs = "https://github.com/rust-lang/rust/blob/master/RELEASES.md#compatibility-notes"
+
+[[rule]]
 id = "std/atomic-init-consts"
 kind = "path"
 category = "idiom"
@@ -528,6 +539,31 @@ since_rust = "1.77"
 min_edition = 2021
 message = "`cstr` is replaced by C-string literals, `c\"foo\"` (Rust 1.77, edition 2021). Drop it once the `cstr!` calls are gone."
 docs = "https://doc.rust-lang.org/reference/tokens.html#c-string-and-raw-c-string-literals"
+
+[[rule]]
+id = "std/unwrap-infallible"
+kind = "method"
+category = "std"
+plan = "Now in std"
+crate = "unwrap-infallible"
+names = ["unwrap_infallible"]
+owner = ["unwrap_infallible::UnwrapInfallible"]
+requires_import = ["unwrap_infallible"]
+rename = "into_ok"
+fix = "dangerous"
+since_rust = "1.101"
+message = "`Result::into_ok` is in std (Rust 1.101): `unwrap_infallible()` is `into_ok()` on a `Result<T, Infallible>`. Then drop the `UnwrapInfallible` import."
+docs = "https://doc.rust-lang.org/std/result/enum.Result.html#method.into_ok"
+
+[[rule]]
+id = "std/unwrap-infallible-dep"
+kind = "dependency"
+category = "std"
+plan = "Now in std"
+crate = "unwrap-infallible"
+since_rust = "1.101"
+message = "`unwrap-infallible` is replaced by `Result::into_ok` (Rust 1.101). Drop it once no `unwrap_infallible()` is left."
+docs = "https://doc.rust-lang.org/std/result/enum.Result.html#method.into_ok"
 
 [[rule]]
 id = "std/core-error"

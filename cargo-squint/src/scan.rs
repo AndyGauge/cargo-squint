@@ -100,6 +100,8 @@ pub const PATTERNS: &[&str] = &[
     "file-create-new",
     "cfg-boolean",
     "dotdotdot-range",
+    "into-ok",
+    "slice-split-once",
 ];
 
 /// A source file the scanner could not read or parse. Nothing in it was checked.

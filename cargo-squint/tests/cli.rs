@@ -556,6 +556,23 @@ fn small_one_call_replacements_fire_where_expected_and_their_fixes_compile() {
 }
 
 #[test]
+fn what_rust_1_101_replaces_is_found_where_the_fixture_expects() {
+    // Only where: the fixes need a 1.101 toolchain, and the level depends on the one running.
+    let v = run_json(&fixture("rust-1-101/Cargo.toml"), &["--fail-on", "off"]);
+    let all = v["packages"][0]["findings"].as_array().unwrap();
+    let mut found: Vec<(usize, String)> = all
+        .iter()
+        .filter(|f| f["file"] == "src/main.rs")
+        .map(|f| (f["line"].as_u64().unwrap() as usize, f["rule"].as_str().unwrap().to_owned()))
+        .collect();
+    found.sort();
+    assert_eq!(found, expected_findings(&fixture("rust-1-101/src/main.rs")));
+    let manifest: Vec<&str> =
+        all.iter().filter(|f| f["file"] == "Cargo.toml").map(|f| f["rule"].as_str().unwrap()).collect();
+    assert_eq!(manifest, ["std/unwrap-infallible-dep"]);
+}
+
+#[test]
 fn walk_old_idioms_are_found_and_rewritten_to_code_that_compiles() {
     let v = run_json(&fixture("walk-old/Cargo.toml"), &["--fail-on", "off", "--only", "Walk"]);
     let found = findings(&v);
