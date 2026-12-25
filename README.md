@@ -62,6 +62,7 @@ cargo squint --format plans        # grouped by plan instead of rustc-style
 cargo squint --category rusty      # upgrade | std | deprecated | edition | idiom | rusty
 cargo squint --min-level warn      # hide opinions
 cargo squint --fail-on warn        # CI: exit 2 on warn or deny (default: deny only)
+cargo squint --changed-since main  # CI: only lines changed since main (see In CI)
 cargo squint --explain rusty/let-else   # rationale + real-world before/after
 cargo squint --format json         # for tools and agents
 cargo squint --list-rules
@@ -103,6 +104,46 @@ A run that can't wait (`cargo squint json`, the agent hook) only uses a workspac
 `cargo squint json` is the report for tools and agents: every finding with its rule, level and message, each fix's edits with exact positions (line, column and byte offsets), and a top-level `typed` saying whether types were checked (`shared`, `helper` or `off`). A finding with a `fix` is mechanical; one without needs judgment (`cargo squint --explain <rule>` gives the rationale and examples).
 
 `cargo squint hook` is a PostToolUse hook: after an agent edits a Rust file, it prints that file's findings as context for the agent, and nothing if the file is clean. It reads Symposium's hook format (any agent Symposium drives) or Claude Code's (`--format claude`), takes a fraction of a second, uses types when a daemon is warm, and always exits 0. `squint-battery-pack` declares it for [Symposium](https://symposium.dev), so adding the pack (with `cargo-squint` installed) wires it up.
+
+### In CI
+
+`--changed-since REF` keeps only the findings on lines changed since the merge base with `REF`, so a pull request answers for what it touched, not for the whole crate. It narrows `--fail-on` (and `--fix`) too. Two formats speak GitHub:
+
+- `--format github` prints [workflow commands](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands): annotations on the pull request's changed files. They need no token, so they work on pull requests from forks. GitHub shows at most 10 warnings and 10 errors per step.
+- `--format github-review` prints a pull request review for `gh api …/pulls/N/reviews --input -`. Each finding is a comment on its line; a rewrite whose lines are all in the diff is a ` ```suggestion ` block the author can commit with one click, and any other rewrite is shown as a diff. It needs `--changed-since`, since GitHub rejects comments outside the diff.
+
+```yaml
+on: pull_request
+jobs:
+  squint:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }} # line numbers of the branch, not the merge commit
+          fetch-depth: 0 # the base, for the merge base
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install --locked cargo-squint
+      - name: Suggest rewrites
+        # A fork's token can't comment; the annotations below still reach it.
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: origin/${{ github.base_ref }}
+          REVIEWS: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}/reviews
+        run: |
+          cargo squint --no-typed --changed-since "$BASE" --fail-on off --format github-review > review.json
+          if [ "$(jq '.comments | length' review.json)" -gt 0 ]; then gh api "$REVIEWS" --input review.json; fi
+      - name: Gate
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: cargo squint --no-typed --changed-since "$BASE" --min-level warn --fail-on warn --format github
+```
+
+`--no-typed` keeps CI from looking for rust-analyzer. Each push posts a new review on the lines it still flags.
 
 ### In the editor
 
