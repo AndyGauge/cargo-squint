@@ -6,6 +6,21 @@ All notable changes to `cargo-squint` are recorded here. The format follows [Kee
 
 ### Added
 
+- Detectors for one-call replacements, by release. None of the fixes apply inside a function named like the replacement (`fn flatten(..) { ..flat_map(|n| n) }`), which is how the replacement is often defined, and where the fix would call itself.
+  - `walk/flat-map-identity`: `.flat_map(|x| x)` → `.flatten()` (1.29). Safe fix.
+  - `walk/eprintln`: `writeln!(io::stderr(), …).unwrap()` → `eprintln!(…)` (1.19), and `write!` → `eprint!`, `io::stdout()` → `println!`/`print!`. Safe fix for the `unwrap`/`expect` forms, which panic either way; `let _ = writeln!(…)` is left alone.
+  - `walk/dotdotdot-range`: `a...b` range patterns → `a..=b` (1.26; an error in edition 2021). Safe fix.
+  - `walk/find-map`: `.filter_map(f).next()` → `.find_map(f)` (1.30). Safe fix.
+  - `walk/tau`: `2.0 * PI` → `TAU` (1.47), when `PI` resolves to std's. Safe fix.
+  - `walk/stream-position`: `seek(SeekFrom::Current(0))` → `stream_position()` (1.51), with `owner = std::io::Seek`. Safe fix; not before `.await`.
+  - `walk/int-bits`: `size_of::<u32>() * 8` → `u32::BITS as usize` (1.53). Safe fix.
+  - `walk/abs-diff`: `if a > b { a - b } else { b - a }` → `a.abs_diff(b)` (1.60). Suggestion only.
+  - `walk/ilog2`: `63 - x.leading_zeros()` → `x.ilog2()` (1.67). Suggestion only: a mismatched width compiles either way.
+  - `walk/div-ceil`: `(a + b - 1) / b` and `(a + 7) / 8` → `a.div_ceil(b)` (1.73). Dangerous fix: unsigned integers only.
+  - `walk/file-create-new`: `OpenOptions::new().write(true).create_new(true).open(p)` → `File::create_new(p)` (1.77). Safe fix.
+  - `walk/get-or-insert-default`: `get_or_insert_with(Default::default)` → `get_or_insert_default()` (1.83), with `owner = Option`. Safe fix.
+  - `walk/cfg-boolean`: `cfg(any())` / `cfg(all())` → `cfg(false)` / `cfg(true)` (1.88) in `#[cfg]`, `#[cfg_attr]` and `cfg!`. Safe fix.
+
 - New detectors:
   - `walk/assert-matches`: `assert!(matches!(x, P))` → `assert_matches!(x, P)` (1.96). The fix adds `use std::assert_matches;`, since the macro isn't in the prelude.
   - `std/core-error`: `#[cfg(feature = "std")] impl std::error::Error` → an ungated `impl core::error::Error` (1.81). Suggestion only.
