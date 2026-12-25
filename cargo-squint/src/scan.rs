@@ -82,6 +82,11 @@ pub const PATTERNS: &[&str] = &[
     "map-or-default",
     "manual-strip",
     "slice-fill",
+    "question-mark",
+    "map-into-keys",
+    "ip-constants",
+    "fs-read-write",
+    "c-str-literal",
 ];
 
 /// A source file the scanner could not read or parse. Nothing in it was checked.
@@ -908,6 +913,11 @@ pub(crate) struct Scanner<'a> {
     attr_items: HashMap<usize, &'static str>,
     /// The kind of item the attribute being visited is on, if it's an item's.
     attr_on: Option<&'static str>,
+    /// Closures and async blocks around the expression being visited (`return` targets those).
+    pub closures: u32,
+    /// Inside a `const fn`, a `const`/`static` initializer or a `const { … }` block, where `?`
+    /// and trait methods aren't available.
+    pub in_const: bool,
 }
 
 impl<'a> Scanner<'a> {
@@ -941,6 +951,8 @@ impl<'a> Scanner<'a> {
             typed: false,
             attr_items: HashMap::new(),
             attr_on: None,
+            closures: 0,
+            in_const: false,
         };
         for leaf in &uses {
             let names: Vec<String> = leaf.segs.iter().map(|s| s.0.clone()).collect();
@@ -1165,6 +1177,14 @@ impl<'a> Scanner<'a> {
                 }
             }
         }
+    }
+
+    /// Visit a fn body (or a `const`/`static` initializer when `is_const`) with its own
+    /// closure and const context.
+    fn in_fn(&mut self, is_const: bool, visit: impl FnOnce(&mut Self)) {
+        let outer = (std::mem::replace(&mut self.closures, 0), std::mem::replace(&mut self.in_const, is_const));
+        visit(self);
+        (self.closures, self.in_const) = outer;
     }
 
     /// Like `pattern`, for a location given as line/column.
@@ -1659,24 +1679,55 @@ impl<'ast> Visit<'ast> for Scanner<'_> {
         visit::visit_block(self, b);
     }
 
+    fn visit_expr_closure(&mut self, c: &'ast syn::ExprClosure) {
+        self.closures += 1;
+        visit::visit_expr_closure(self, c);
+        self.closures -= 1;
+    }
+
+    fn visit_expr_async(&mut self, a: &'ast syn::ExprAsync) {
+        self.closures += 1;
+        visit::visit_expr_async(self, a);
+        self.closures -= 1;
+    }
+
+    fn visit_expr_unsafe(&mut self, u: &'ast syn::ExprUnsafe) {
+        self.legacy_unsafe(u);
+        visit::visit_expr_unsafe(self, u);
+    }
+
     fn visit_item_fn(&mut self, f: &'ast syn::ItemFn) {
         self.legacy_fn(&f.block);
-        visit::visit_item_fn(self, f);
+        self.in_fn(f.sig.constness.is_some(), |s| visit::visit_item_fn(s, f));
     }
 
     fn visit_impl_item_fn(&mut self, f: &'ast syn::ImplItemFn) {
         self.legacy_fn(&f.block);
-        visit::visit_impl_item_fn(self, f);
+        self.in_fn(f.sig.constness.is_some(), |s| visit::visit_impl_item_fn(s, f));
+    }
+
+    fn visit_trait_item_fn(&mut self, f: &'ast syn::TraitItemFn) {
+        self.in_fn(f.sig.constness.is_some(), |s| visit::visit_trait_item_fn(s, f));
     }
 
     fn visit_item_const(&mut self, c: &'ast syn::ItemConst) {
         self.legacy_static_ty(&c.ty);
-        visit::visit_item_const(self, c);
+        self.in_fn(true, |s| visit::visit_item_const(s, c));
     }
 
     fn visit_item_static(&mut self, c: &'ast syn::ItemStatic) {
         self.legacy_static_ty(&c.ty);
-        visit::visit_item_static(self, c);
+        self.in_fn(true, |s| visit::visit_item_static(s, c));
+    }
+
+    fn visit_impl_item_const(&mut self, c: &'ast syn::ImplItemConst) {
+        self.in_fn(true, |s| visit::visit_impl_item_const(s, c));
+    }
+
+    fn visit_expr_const(&mut self, c: &'ast syn::ExprConst) {
+        let outer = std::mem::replace(&mut self.in_const, true);
+        visit::visit_expr_const(self, c);
+        self.in_const = outer;
     }
 
     fn visit_type(&mut self, t: &'ast syn::Type) {
@@ -1820,7 +1871,7 @@ pub(crate) fn is_int(e: &Expr, n: u64) -> bool {
 }
 
 /// Does `text` use `word` as an identifier?
-fn mentions(text: &str, word: &str) -> bool {
+pub(crate) fn mentions(text: &str, word: &str) -> bool {
     let ident = |c: char| c.is_alphanumeric() || c == '_';
     text.match_indices(word).any(|(i, _)| {
         !text[..i].chars().next_back().is_some_and(ident) && !text[i + word.len()..].chars().next().is_some_and(ident)

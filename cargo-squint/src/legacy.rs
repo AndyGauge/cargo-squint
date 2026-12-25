@@ -7,7 +7,7 @@
 //! lets `cargo check` have the last word.
 
 use crate::rewrite::is_diverging;
-use crate::scan::{Edit, Scanner, is_int, is_tight};
+use crate::scan::{Edit, Scanner, is_int, is_tight, mentions};
 use proc_macro2::LineColumn;
 use syn::spanned::Spanned;
 use syn::visit::Visit;
@@ -267,6 +267,24 @@ impl<'a> Scanner<'a> {
                     self.pattern("filter-map-identity", m.method.span(), Some(edits));
                 }
             }
+            // `m.into_iter().map(|(k, _)| k)` → `m.into_keys()` (1.54)
+            ("map", 1)
+                if let Some((into_iter, new)) = into_keys_call(m)
+                    && self.declared_map(&into_iter.receiver) =>
+            {
+                let edits = tail(self, into_iter.method.span().start(), format!("{new}()"));
+                self.pattern("map-into-keys", into_iter.method.span(), Some(edits));
+            }
+            // `CStr::from_bytes_with_nul(b"foo\0").unwrap()` → `c"foo"` (1.77)
+            ("unwrap" | "expect", _)
+                if let Expr::Call(c) = &*m.receiver
+                    && self.c_str_call(c) == Some(false) =>
+            {
+                let s = c.span().start();
+                self.handled.insert((s.line, s.column));
+                let edits = self.c_str_text(&c.args[0]).map(|t| vec![self.replace(m, t)]);
+                self.pattern("c-str-literal", c.func.span(), edits);
+            }
             ("map", 1) => {
                 if let Expr::Closure(c) = &m.args[0]
                     && c.inputs.len() == 1
@@ -425,12 +443,125 @@ impl<'a> Scanner<'a> {
                 self.pattern("duration-zero", c.func.span(), edits);
             }
         }
+        // `Ipv4Addr::new(127, 0, 0, 1)` → `Ipv4Addr::LOCALHOST` (1.30)
+        if let ["std" | "core", "net", ty @ ("Ipv4Addr" | "Ipv6Addr"), "new"] = f.as_slice() {
+            let octets: Option<Vec<u64>> = c.args.iter().map(int_value).collect();
+            let name = match (*ty, octets.as_deref()) {
+                ("Ipv4Addr", Some([127, 0, 0, 1])) | ("Ipv6Addr", Some([0, 0, 0, 0, 0, 0, 0, 1])) => {
+                    Some("LOCALHOST")
+                }
+                ("Ipv4Addr", Some([0, 0, 0, 0])) | ("Ipv6Addr", Some([0, 0, 0, 0, 0, 0, 0, 0])) => {
+                    Some("UNSPECIFIED")
+                }
+                ("Ipv4Addr", Some([255, 255, 255, 255])) => Some("BROADCAST"),
+                _ => None,
+            };
+            if let Some(name) = name {
+                let func = self.src_of(&c.func);
+                let edits = func
+                    .rsplit_once("::")
+                    .map(|(ty, _)| vec![self.replace(c, format!("{ty}::{name}"))]);
+                self.pattern("ip-constants", c.func.span(), edits);
+            }
+        }
+        // A `CStr` call the `unwrap` or `unsafe` around it didn't rewrite: `…?`, `.ok()`.
+        let s = c.span().start();
+        if self.c_str_call(c).is_some() && !self.handled.contains(&(s.line, s.column)) {
+            self.pattern("c-str-literal", c.func.span(), None);
+        }
+    }
+
+    /// `unsafe { CStr::from_bytes_with_nul_unchecked(b"foo\0") }` → `c"foo"` (1.77)
+    pub fn legacy_unsafe(&mut self, u: &syn::ExprUnsafe) {
+        if let Some(Expr::Call(c)) = single_expr(&u.block)
+            && self.c_str_call(c) == Some(true)
+        {
+            let s = c.span().start();
+            self.handled.insert((s.line, s.column));
+            let edits = self.c_str_text(&c.args[0]).map(|t| vec![self.replace(u, t)]);
+            self.pattern("c-str-literal", c.func.span(), edits);
+        }
+    }
+
+    /// `CStr::from_bytes_with_nul(lit)`: `Some(false)`; the `_unchecked` one: `Some(true)`.
+    fn c_str_call(&self, c: &syn::ExprCall) -> Option<bool> {
+        let f = self.resolve_expr_path(&c.func)?;
+        let f: Vec<&str> = f.iter().map(String::as_str).collect();
+        let unchecked = match f.as_slice() {
+            ["std" | "core", .., "CStr", "from_bytes_with_nul"] => false,
+            ["std" | "core", .., "CStr", "from_bytes_with_nul_unchecked"] => true,
+            _ => return None,
+        };
+        let lit = matches!(c.args.first(), Some(Expr::Lit(l)) if matches!(l.lit, Lit::ByteStr(_)));
+        (c.args.len() == 1 && lit).then_some(unchecked)
+    }
+
+    /// The file declares `e` (a variable or field) as a map: `e: HashMap<…>`, `e: &BTreeMap<…>`,
+    /// `let e = HashMap::new()`. A `Vec` of pairs has no `into_keys`, and syntax can't tell.
+    fn declared_map(&self, e: &Expr) -> bool {
+        let name = match strip_parens(e) {
+            Expr::Path(p) => p.path.get_ident().map(|i| i.to_string()),
+            Expr::Field(f) => match &f.member {
+                Member::Named(i) => Some(i.to_string()),
+                Member::Unnamed(_) => None,
+            },
+            _ => None,
+        };
+        let Some(name) = name else { return false };
+        let is_map = |rest: &str| {
+            let rest = rest.trim_start().trim_start_matches('&').trim_start();
+            let rest = rest.strip_prefix("mut ").unwrap_or(rest).trim_start();
+            let ty: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == ':').collect();
+            let ty = ty.rsplit("::").find(|s| !s.is_empty()).unwrap_or("");
+            ty.ends_with("HashMap") || ty.ends_with("BTreeMap") || ty == "IndexMap"
+        };
+        let ident = |c: char| c.is_alphanumeric() || c == '_';
+        self.text.match_indices(name.as_str()).any(|(i, _)| {
+            let after = &self.text[i + name.len()..];
+            if self.text[..i].chars().next_back().is_some_and(ident) || after.chars().next().is_some_and(ident) {
+                return false;
+            }
+            let after = after.trim_start();
+            if let Some(ty) = after.strip_prefix(':').filter(|t| !t.starts_with(':')) {
+                return is_map(ty);
+            }
+            after.strip_prefix('=').filter(|t| !t.starts_with('=')).is_some_and(is_map)
+        })
+    }
+
+    /// `b"foo\0"` → `c"foo"`, when the trailing NUL is the only one. Escapes carry over.
+    fn c_str_text(&self, e: &Expr) -> Option<String> {
+        let Expr::Lit(syn::ExprLit { lit: Lit::ByteStr(b), .. }) = e else {
+            return None;
+        };
+        let value = b.value();
+        let (Some(0), false) = (value.last(), value[..value.len().saturating_sub(1)].contains(&0)) else {
+            return None;
+        };
+        // A raw `br"…"` can't spell the NUL as an escape: leave it.
+        let body = self.src_of(e).strip_prefix("b\"")?;
+        let body = body.strip_suffix("\\0\"").or_else(|| body.strip_suffix("\\x00\""))?;
+        Some(format!("c\"{body}\""))
     }
 
     // ------------------------------------------------------------ if / match / loop
 
     pub fn legacy_if(&mut self, i: &syn::ExprIf) {
         self.manual_strip(i);
+        // `if let Some(x) = e { x } else { return None }` → `e?`
+        if let (Expr::Let(l), Some((_, els))) = (&*i.cond, &i.else_branch)
+            && let Pat::TupleStruct(ts) = &*l.pat
+            && ts.path.is_ident("Some")
+            && let [Pat::Ident(x)] = ts.elems.iter().collect::<Vec<_>>().as_slice()
+            && x.by_ref.is_none()
+            && x.subpat.is_none()
+            && single_expr(&i.then_branch).is_some_and(|e| is_ident(e, &x.ident.to_string()))
+            && returned(els).is_some_and(|r| is_ident(r, "None"))
+            && !self.in_const
+        {
+            self.question_mark(i.if_token.span, i, &l.expr, false);
+            return;
+        }
         // An `else if` can't become `else c.then(…)`: remember it and skip its `bool-then`.
         if let Some((_, els)) = &i.else_branch
             && let Expr::If(inner) = &**els
@@ -489,6 +620,19 @@ impl<'a> Scanner<'a> {
 
     pub fn legacy_match(&mut self, m: &syn::ExprMatch) {
         if m.arms.len() != 2 || m.arms.iter().any(|a| !a.attrs.is_empty()) {
+            return;
+        }
+        // `Some(x) => x, None => return None` / `Ok(x) => x, Err(e) => return Err(e)` → `e?`
+        let [a, b] = [&m.arms[0], &m.arms[1]];
+        let tried = [(a, b), (b, a)].into_iter().find_map(|(keep, bail)| {
+            let ctor = bails_like_try(bail)?;
+            yields_ctor_binding(keep, ctor).then_some(ctor)
+        });
+        // `?` isn't allowed in a `const fn`.
+        if let Some(ctor) = tried.filter(|_| !self.in_const) {
+            // In a closure, `?` on a `Result` leaves its error type for inference.
+            let infer = ctor == "Ok" && self.closures > 0;
+            self.question_mark(m.match_token.span, m, &m.expr, infer);
             return;
         }
         if matches!(&*m.expr, Expr::Reference(_)) {
@@ -577,6 +721,18 @@ impl<'a> Scanner<'a> {
 
     /// `if s.starts_with(p) { … &s[p.len()..] … }` → `if let Some(rest) = s.strip_prefix(p)` (1.45);
     /// `ends_with` with `&s[..s.len() - p.len()]` → `strip_suffix`.
+    /// Report `whole` as `scrutinee?`. No fix for a borrowed scrutinee (`&Option` isn't `Try`),
+    /// a `match` with comments in it, or when `?` could leave a type to inference.
+    fn question_mark(&mut self, at: proc_macro2::Span, whole: &impl Spanned, scrutinee: &Expr, infer: bool) {
+        let text = self.src_of(whole);
+        let fixable = !infer
+            && !matches!(strip_parens(scrutinee), Expr::Reference(_))
+            && !text.contains("//")
+            && !text.contains("/*");
+        let edits = fixable.then(|| vec![self.replace(whole, format!("{}?", self.paren_if_loose(scrutinee)))]);
+        self.pattern("question-mark", at, edits);
+    }
+
     fn manual_strip(&mut self, i: &syn::ExprIf) {
         let Expr::MethodCall(cond) = strip_parens(&i.cond) else { return };
         let prefix = match cond.method.to_string().as_str() {
@@ -674,53 +830,147 @@ impl<'a> Scanner<'a> {
     /// `let mut s = String::new(); r.read_to_string(&mut s)?;` → `std::io::read_to_string(r)?` (1.65).
     /// Rewritten only when `s` is then the block's value (`s` or `Ok(s)`).
     pub fn legacy_block(&mut self, b: &syn::Block) {
+        self.fs_write(b);
+        self.fs_read_split(b);
         for (i, pair) in b.stmts.windows(2).enumerate() {
             let [Stmt::Local(l), Stmt::Expr(read, Some(_))] = pair else { continue };
-            let Pat::Ident(var) = &l.pat else { continue };
-            let new_string = l.init.as_ref().is_some_and(|init| {
-                init.diverge.is_none()
-                    && matches!(&*init.expr, Expr::Call(c) if c.args.is_empty()
-                        && matches!(&*c.func, Expr::Path(p) if tokens(&p.path) == "String :: new"))
-            });
-            if var.mutability.is_none() || var.subpat.is_some() || !new_string {
-                continue;
-            }
+            let Some((var, buf)) = new_buffer(l) else { continue };
             // `r.read_to_string(&mut s)`, then `?`, `.unwrap()` or `.expect(..)`; never `.await`.
-            let (call, after) = match read {
-                Expr::Try(t) => (&*t.expr, "?".to_owned()),
-                Expr::MethodCall(m) if matches!(m.method.to_string().as_str(), "unwrap" | "expect") => {
-                    (&*m.receiver, self.text[self.off(m.receiver.span().end())..self.off(m.span().end())].to_owned())
-                }
-                e => (e, String::new()),
-            };
+            let (call, after) = self.peel_handling(read);
             let Expr::MethodCall(call) = call else { continue };
             let into_var = matches!(call.args.first(), Some(Expr::Reference(r))
-                if r.mutability.is_some() && matches!(&*r.expr, Expr::Path(p) if p.path.is_ident(&var.ident)));
-            if call.method != "read_to_string" || call.args.len() != 1 || !into_var {
+                if r.mutability.is_some() && matches!(&*r.expr, Expr::Path(p) if p.path.is_ident(var)));
+            let s = call.method.span().start();
+            if read_fn(&call.method.to_string(), buf).is_none()
+                || call.args.len() != 1
+                || !into_var
+                || self.handled.contains(&(s.line, s.column))
+            {
                 continue;
             }
-            // The tail form: the string is the block's value, and nothing else uses it.
-            let edits = match b.stmts.get(i + 2) {
-                Some(Stmt::Expr(tail, None)) if b.stmts.len() == i + 3 => {
-                    let var = var.ident.to_string();
-                    let reader = match strip_parens(&call.receiver) {
-                        // a place: borrow it (`&mut R: Read`), so it isn't moved out of
-                        e @ Expr::Field(_) => format!("&mut {}", self.src_of(e)),
-                        e => self.src_of(e).to_owned(),
-                    };
-                    let value = format!("std::io::read_to_string({reader}){after}");
-                    let new = if tokens(tail) == var {
-                        Some(value)
-                    } else if tokens(tail) == format!("Ok ({var})") {
-                        Some(format!("Ok({value})"))
-                    } else {
-                        None
-                    };
-                    new.map(|n| vec![self.edit(l.span().start(), tail.span().end(), n)])
-                }
-                _ => None,
+            // `File::open(p)?.read_to_string(&mut s)?` is `fs::read_to_string(p)?` (1.26).
+            let (opened, open_after) = self.peel_handling(&call.receiver);
+            if let Some(path) = self.file_call(opened, "open") {
+                let fs_fn = read_fn(&call.method.to_string(), buf).unwrap();
+                let value = format!("std::fs::{fs_fn}({}){after}", self.src_of(path));
+                let edits = (open_after == after).then(|| self.read_into(b, i + 2, var, l.span().start(), value)).flatten();
+                self.pattern("fs-read-write", call.method.span(), edits);
+                continue;
+            }
+            if buf != "String" {
+                continue;
+            }
+            let reader = match strip_parens(&call.receiver) {
+                // a place: borrow it (`&mut R: Read`), so it isn't moved out of
+                e @ Expr::Field(_) => format!("&mut {}", self.src_of(e)),
+                e => self.src_of(e).to_owned(),
             };
+            let value = format!("std::io::read_to_string({reader}){after}");
+            let edits = self.returned_from(b, i + 2, var, l.span().start(), value);
             self.pattern("io-read-to-string", call.method.span(), edits);
+        }
+    }
+
+    /// The tail form: `b.stmts[at]` is the block's value, `var` or `Ok(var)`, and the last
+    /// statement. Then everything from `from` to it becomes `value` (or `Ok(value)`).
+    fn returned_from(&self, b: &syn::Block, at: usize, var: &syn::Ident, from: LineColumn, value: String) -> Option<Vec<Edit>> {
+        let Some(Stmt::Expr(tail, None)) = b.stmts.get(at) else { return None };
+        if b.stmts.len() != at + 1 {
+            return None;
+        }
+        let new = if *var == tokens(tail) {
+            value
+        } else if tokens(tail) == format!("Ok ({var})") {
+            format!("Ok({value})")
+        } else {
+            return None;
+        };
+        Some(vec![self.edit(from, tail.span().end(), new)])
+    }
+
+    /// Like `returned_from`, and when the buffer is used further on, `let s = value;` in place of
+    /// the statements before `b.stmts[at]`, keeping `mut` if `s` is changed after.
+    fn read_into(&self, b: &syn::Block, at: usize, var: &syn::Ident, from: LineColumn, value: String) -> Option<Vec<Edit>> {
+        if let Some(edits) = self.returned_from(b, at, var, from, value.clone()) {
+            return Some(edits);
+        }
+        let rest: Vec<&str> = b.stmts[at..].iter().map(|s| self.src_of(s)).collect();
+        let mutable = if rest.iter().any(|s| mutates(s, &var.to_string())) { "mut " } else { "" };
+        Some(vec![self.edit(from, b.stmts[at - 1].span().end(), format!("let {mutable}{var} = {value};"))])
+    }
+
+    /// `e?`, `e.unwrap()` or `e.expect(..)` → (`e`, the suffix as written).
+    fn peel_handling<'e>(&self, e: &'e Expr) -> (&'e Expr, String) {
+        match e {
+            Expr::Try(t) => (&*t.expr, "?".to_owned()),
+            Expr::MethodCall(m) if matches!(m.method.to_string().as_str(), "unwrap" | "expect") => {
+                (&*m.receiver, self.text[self.off(m.receiver.span().end())..self.off(m.span().end())].to_owned())
+            }
+            e => (e, String::new()),
+        }
+    }
+
+    /// `File::open(p)` (for `f = "open"`) → `p`.
+    fn file_call<'e>(&self, e: &'e Expr, f: &str) -> Option<&'e Expr> {
+        let Expr::Call(c) = e else { return None };
+        let path = self.resolve_expr_path(&c.func)?;
+        (c.args.len() == 1 && path.len() == 4 && path[0] == "std" && path[1] == "fs" && path[2] == "File" && path[3] == f)
+            .then(|| &c.args[0])
+    }
+
+    /// `let f = File::open(p)?;` → (`f`, `p`, the error handling).
+    fn opened<'e>(&self, l: &'e syn::Local) -> Option<(&'e syn::Ident, &'e Expr, String)> {
+        let Pat::Ident(f) = &l.pat else { return None };
+        let init = l.init.as_ref().filter(|i| i.diverge.is_none())?;
+        let (call, after) = self.peel_handling(&init.expr);
+        Some((&f.ident, self.file_call(call, "open")?, after))
+    }
+
+    /// `File::create(p)?.write_all(b)?;` → `std::fs::write(p, b)?;` (1.26)
+    fn fs_write(&mut self, b: &syn::Block) {
+        for stmt in &b.stmts {
+            let Stmt::Expr(e, Some(_)) = stmt else { continue };
+            let (call, after) = self.peel_handling(e);
+            let Expr::MethodCall(call) = call else { continue };
+            if call.method != "write_all" || call.args.len() != 1 {
+                continue;
+            }
+            let (created, create_after) = self.peel_handling(&call.receiver);
+            let Some(path) = self.file_call(created, "create") else { continue };
+            let edits = (create_after == after).then(|| {
+                let new = format!("std::fs::write({}, {}){after}", self.src_of(path), self.src_of(&call.args[0]));
+                vec![self.replace(e, new)]
+            });
+            self.pattern("fs-read-write", call.method.span(), edits);
+        }
+    }
+
+    /// `let mut f = File::open(p)?; let mut s = String::new(); f.read_to_string(&mut s)?;`
+    /// (the two `let`s in either order) → `fs::read_to_string(p)?`, when `f` isn't used after.
+    fn fs_read_split(&mut self, b: &syn::Block) {
+        for (i, w) in b.stmts.windows(3).enumerate() {
+            let [Stmt::Local(x), Stmt::Local(y), Stmt::Expr(read, Some(_))] = w else { continue };
+            let ((file, path, open_after), (var, buf)) = match (self.opened(x), new_buffer(y), self.opened(y), new_buffer(x)) {
+                (Some(o), Some(n), _, _) | (_, _, Some(o), Some(n)) => (o, n),
+                _ => continue,
+            };
+            let (call, after) = self.peel_handling(read);
+            let Expr::MethodCall(call) = call else { continue };
+            let into_var = matches!(call.args.first(), Some(Expr::Reference(r))
+                if r.mutability.is_some() && matches!(&*r.expr, Expr::Path(p) if p.path.is_ident(var)));
+            let Some(fs_fn) = read_fn(&call.method.to_string(), buf) else { continue };
+            if call.args.len() != 1 || !into_var || !is_ident(&call.receiver, &file.to_string()) {
+                continue;
+            }
+            let file = file.to_string();
+            if b.stmts[i + 3..].iter().any(|s| mentions(self.src_of(s), &file)) {
+                continue; // the file is used again
+            }
+            let s = call.method.span().start();
+            self.handled.insert((s.line, s.column));
+            let value = format!("std::fs::{fs_fn}({}){after}", self.src_of(path));
+            let edits = (open_after == after).then(|| self.read_into(b, i + 3, var, x.span().start(), value)).flatten();
+            self.pattern("fs-read-write", call.method.span(), edits);
         }
     }
 
@@ -878,6 +1128,137 @@ fn is_none_pat(p: &Pat) -> bool {
         Pat::Path(p) => p.path.is_ident("None"),
         Pat::Ident(p) => p.ident == "None" && p.subpat.is_none(),
         _ => false,
+    }
+}
+
+/// `return v`, bare or as a block's only statement → `v`.
+fn returned(e: &Expr) -> Option<&Expr> {
+    let e = match strip_parens(e) {
+        Expr::Block(b) => match b.block.stmts.as_slice() {
+            [Stmt::Expr(e, _)] => e,
+            _ => return None,
+        },
+        e => e,
+    };
+    match e {
+        Expr::Return(r) => r.expr.as_deref(),
+        _ => None,
+    }
+}
+
+/// `None => return None` (→ `"Some"`), or `Err(e) => return Err(e)`, `Err(e.into())` or
+/// `Err(From::from(e))` (→ `"Ok"`): the arm `?` would take.
+fn bails_like_try(arm: &syn::Arm) -> Option<&'static str> {
+    let ret = strip_parens(returned(&arm.body)?);
+    if is_none_pat(&arm.pat) {
+        return is_ident(ret, "None").then_some("Some");
+    }
+    let Pat::TupleStruct(ts) = &arm.pat else { return None };
+    let [Pat::Ident(e)] = ts.elems.iter().collect::<Vec<_>>()[..] else { return None };
+    let Expr::Call(c) = ret else { return None };
+    if !ts.path.is_ident("Err") || e.by_ref.is_some() || e.subpat.is_some() || !is_ident(&c.func, "Err") || c.args.len() != 1 {
+        return None;
+    }
+    let e = e.ident.to_string();
+    let ok = match strip_parens(&c.args[0]) {
+        Expr::MethodCall(m) => m.method == "into" && m.args.is_empty() && is_ident(&m.receiver, &e),
+        Expr::Call(f) => {
+            path_idents(&f.func).is_some_and(|p| p.ends_with(&["From".to_owned(), "from".to_owned()]))
+                && f.args.len() == 1
+                && is_ident(&f.args[0], &e)
+        }
+        arg => is_ident(arg, &e),
+    };
+    ok.then_some("Ok")
+}
+
+/// `Some(x) => x` (for `ctor = "Some"`) or `Ok(x) => x`.
+fn yields_ctor_binding(arm: &syn::Arm, ctor: &str) -> bool {
+    let Pat::TupleStruct(ts) = &arm.pat else { return false };
+    let [Pat::Ident(x)] = ts.elems.iter().collect::<Vec<_>>()[..] else { return false };
+    ts.path.is_ident(ctor) && x.by_ref.is_none() && x.subpat.is_none() && is_ident(body_expr(&arm.body), &x.ident.to_string())
+}
+
+/// `m.into_iter().map(|(k, _)| k)` → (the `into_iter` call, `"into_keys"`), or `into_values`.
+fn into_keys_call(m: &syn::ExprMethodCall) -> Option<(&syn::ExprMethodCall, &'static str)> {
+    let Expr::MethodCall(r) = &*m.receiver else { return None };
+    let Expr::Closure(c) = &m.args[0] else { return None };
+    let ([Pat::Tuple(t)], true) = (&c.inputs.iter().collect::<Vec<_>>()[..], r.method == "into_iter" && r.args.is_empty()) else {
+        return None;
+    };
+    let [first, second] = &t.elems.iter().collect::<Vec<_>>()[..] else { return None };
+    let ignored = |p: &Pat| match p {
+        Pat::Wild(_) => true,
+        Pat::Ident(i) => i.ident.to_string().starts_with('_') && i.subpat.is_none(),
+        _ => false,
+    };
+    let yields = |p: &Pat| matches!(p, Pat::Ident(i) if i.by_ref.is_none() && i.subpat.is_none() && is_ident(body_expr(&c.body), &i.ident.to_string()));
+    if yields(first) && ignored(second) {
+        Some((r, "into_keys"))
+    } else if ignored(first) && yields(second) {
+        Some((r, "into_values"))
+    } else {
+        None
+    }
+}
+
+/// `let mut s = String::new();` / `Vec::new()` → (`s`, `"String"` / `"Vec"`).
+fn new_buffer(l: &syn::Local) -> Option<(&syn::Ident, &'static str)> {
+    let Pat::Ident(var) = &l.pat else { return None };
+    let init = l.init.as_ref().filter(|i| i.diverge.is_none())?;
+    let Expr::Call(c) = &*init.expr else { return None };
+    let Expr::Path(p) = &*c.func else { return None };
+    let buf = match tokens(&p.path).as_str() {
+        "String :: new" => "String",
+        "Vec :: new" => "Vec",
+        _ => return None,
+    };
+    (var.mutability.is_some() && var.subpat.is_none() && c.args.is_empty()).then_some((&var.ident, buf))
+}
+
+/// Does `text` change `var`: `&mut var`, `var = …`, `var += …`, or a mutating method?
+fn mutates(text: &str, var: &str) -> bool {
+    const METHODS: &[&str] = &[
+        "push", "push_str", "extend", "extend_from_slice", "clear", "truncate", "insert", "insert_str", "retain",
+        "drain", "sort", "sort_by", "sort_by_key", "sort_unstable", "dedup", "reverse", "pop", "remove",
+        "split_off", "resize", "append", "make_ascii_lowercase", "make_ascii_uppercase", "as_mut", "iter_mut",
+        "as_mut_str", "as_mut_slice", "reserve", "shrink_to_fit",
+    ];
+    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    text.match_indices(var).any(|(i, _)| {
+        let (before, after) = (&text[..i], &text[i + var.len()..]);
+        if before.chars().next_back().is_some_and(ident) || after.chars().next().is_some_and(ident) {
+            return false;
+        }
+        let after = after.trim_start();
+        if before.trim_end().strip_suffix("mut").is_some_and(|b| b.trim_end().ends_with('&')) {
+            return true;
+        }
+        if let Some(op) = after.strip_prefix('=') {
+            return !op.starts_with('=');
+        }
+        if ["+=", "-=", "*=", "/=", "|=", "&=", "^=", "%=", "<<=", ">>="].iter().any(|op| after.starts_with(op)) {
+            return true;
+        }
+        let Some(call) = after.strip_prefix('.') else { return false };
+        let method: String = call.trim_start().chars().take_while(|c| ident(*c)).collect();
+        METHODS.contains(&method.as_str())
+    })
+}
+
+/// The `std::fs` function for reading a whole file into `buf` with `method`.
+fn read_fn(method: &str, buf: &str) -> Option<&'static str> {
+    match (method, buf) {
+        ("read_to_string", "String") => Some("read_to_string"),
+        ("read_to_end", "Vec") => Some("read"),
+        _ => None,
+    }
+}
+
+fn int_value(e: &Expr) -> Option<u64> {
+    match e {
+        Expr::Lit(syn::ExprLit { lit: Lit::Int(i), .. }) => i.base10_parse().ok(),
+        _ => None,
     }
 }
 

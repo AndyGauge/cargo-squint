@@ -45,7 +45,7 @@ fn first(v: &[u32]) -> u32 {
     *x
 }
 
-// `?` already says this; `let … else` would be a step back.
+// `?`, not `let … else`.
 fn second(v: &[u32]) -> Option<u32> {
     let x = match v.get(1) {
         Some(x) => x,
