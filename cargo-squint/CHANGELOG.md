@@ -4,6 +4,8 @@ All notable changes to `cargo-squint` are recorded here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-24
+
 ### Added
 
 - Rust 1.101:
@@ -104,7 +106,8 @@ First release on crates.io. The project was called `cargo-modernize` before.
 - Old syntax that `syn` rejects (bare `Fn()` trait objects, anonymous parameters, `await` as a name) is patched in memory so those files are still scanned; every run reports how much source it couldn't scan.
 - Output formats `human`, `plans` and `json`; `--explain <rule>` shows real-world examples; `--fail-on` and `--min-level` for CI.
 
-[Unreleased]: https://github.com/AndyGauge/cargo-squint/compare/cargo-squint-v0.2.1...main
+[Unreleased]: https://github.com/AndyGauge/cargo-squint/compare/cargo-squint-v0.2.2...main
+[0.2.2]: https://github.com/AndyGauge/cargo-squint/compare/cargo-squint-v0.2.1...cargo-squint-v0.2.2
 [0.2.1]: https://github.com/AndyGauge/cargo-squint/compare/5438ed164b2f695708d0c23f59a4f8c882d0ba1a...cargo-squint-v0.2.1
 [0.2.0]: https://github.com/AndyGauge/cargo-squint/tree/5438ed164b2f695708d0c23f59a4f8c882d0ba1a/cargo-squint
 [0.1.0]: https://github.com/AndyGauge/cargo-squint/tree/796b022777430bc70eb0f7f04658cc7dd493f5c5/cargo-squint
