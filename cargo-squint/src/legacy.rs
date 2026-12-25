@@ -387,56 +387,102 @@ impl<'a> Scanner<'a> {
 
     // ------------------------------------------------------------ method calls
 
+    /// The method detectors whose shape goes past the method name and argument count (in the
+    /// `match` below, they'd need `if let` guards, which need Rust 1.95). True when one fired.
+    fn method_shapes(&mut self, m: &syn::ExprMethodCall, name: &str) -> bool {
+        let tail = |s: &Self, from: LineColumn, new: String| vec![s.edit(from, m.span().end(), new)];
+        let args = m.args.len();
+        // `r.unwrap_or_else(|e| match e {})` → `r.into_ok()` (1.101)
+        if (name, args) == ("unwrap_or_else", 1)
+            && let Expr::Closure(c) = &m.args[0]
+            && let [Pat::Ident(e)] = c.inputs.iter().collect::<Vec<_>>().as_slice()
+            && is_empty_match(body_expr(&c.body), &e.ident.to_string())
+        {
+            let edits = tail(self, m.method.span().start(), "into_ok()".into());
+            self.pattern("into-ok", m.method.span(), Some(edits));
+            return true;
+        }
+        // `s.iter().position(p).map(|i| (&s[..i], &s[i + 1..]))` → `s.split_once(p)` (1.101)
+        if (name, args) == ("map", 1)
+            && let Some(new) = self.split_once_text(m)
+        {
+            self.pattern("slice-split-once", m.method.span(), Some(vec![self.replace(m, new)]));
+            return true;
+        }
+        // `m.into_iter().map(|(k, _)| k)` → `m.into_keys()` (1.54)
+        if (name, args) == ("map", 1)
+            && let Some((into_iter, new)) = into_keys_call(m)
+            && self.declared_map(&into_iter.receiver)
+        {
+            let edits = tail(self, into_iter.method.span().start(), format!("{new}()"));
+            self.pattern("map-into-keys", into_iter.method.span(), Some(edits));
+            return true;
+        }
+        // `.filter_map(f).next()` → `.find_map(f)` (1.30)
+        if (name, args) == ("next", 0)
+            && let Expr::MethodCall(f) = &*m.receiver
+            && f.method == "filter_map"
+            && f.args.len() == 1
+        {
+            let new = format!("find_map({})", self.src_of(&f.args[0]));
+            let edits = self.unless_defining("find_map", tail(self, f.method.span().start(), new));
+            self.pattern("find-map", f.method.span(), edits);
+            return true;
+        }
+        // `.flat_map(|x| x)` → `.flatten()` (1.29)
+        if (name, args) == ("flat_map", 1)
+            && let Expr::Closure(c) = &m.args[0]
+            && let [Pat::Ident(p)] = c.inputs.iter().collect::<Vec<_>>().as_slice()
+            && is_ident(body_expr(&c.body), &p.ident.to_string())
+        {
+            let edits = self.unless_defining("flatten", tail(self, m.method.span().start(), "flatten()".into()));
+            self.pattern("flat-map-identity", m.method.span(), edits);
+            return true;
+        }
+        // `f.seek(SeekFrom::Current(0))` → `f.stream_position()` (1.51)
+        if (name, args) == ("seek", 1)
+            && let Expr::Call(c) = &m.args[0]
+            && c.args.len() == 1
+            && is_int(&c.args[0], 0)
+            && self.resolve_expr_path(&c.func).is_some_and(|f| f == ["std", "io", "SeekFrom", "Current"])
+        {
+            let s = m.span().start();
+            // An async `seek(..).await` may be a trait without `stream_position`.
+            if !self.awaited.contains(&(s.line, s.column)) {
+                let edits = tail(self, m.method.span().start(), "stream_position()".into());
+                let edits = self.unless_defining("stream_position", edits);
+                self.pattern("stream-position", m.method.span(), edits);
+            }
+            return true;
+        }
+        if matches!(name, "unwrap" | "expect") {
+            // `writeln!(io::stderr(), …).unwrap()` → `eprintln!(…)` (1.19)
+            if let Expr::Macro(mac) = &*m.receiver
+                && let Some(new) = self.eprint_text(&mac.mac)
+            {
+                self.pattern("eprintln", mac.mac.path.span(), Some(vec![self.replace(m, new)]));
+                return true;
+            }
+            // `CStr::from_bytes_with_nul(b"foo\0").unwrap()` → `c"foo"` (1.77)
+            if let Expr::Call(c) = &*m.receiver
+                && self.c_str_call(c) == Some(false)
+            {
+                let s = c.span().start();
+                self.handled.insert((s.line, s.column));
+                let edits = self.c_str_text(&c.args[0]).map(|t| vec![self.replace(m, t)]);
+                self.pattern("c-str-literal", c.func.span(), edits);
+                return true;
+            }
+        }
+        false
+    }
+
     pub fn legacy_method(&mut self, m: &syn::ExprMethodCall, name: &str) {
+        if self.method_shapes(m, name) {
+            return;
+        }
         let tail = |s: &Self, from: LineColumn, new: String| vec![s.edit(from, m.span().end(), new)];
         match (name, m.args.len()) {
-            // `r.unwrap_or_else(|e| match e {})` → `r.into_ok()` (1.101)
-            ("unwrap_or_else", 1)
-                if let Expr::Closure(c) = &m.args[0]
-                    && let [Pat::Ident(e)] = c.inputs.iter().collect::<Vec<_>>().as_slice()
-                    && is_empty_match(body_expr(&c.body), &e.ident.to_string()) =>
-            {
-                let edits = tail(self, m.method.span().start(), "into_ok()".into());
-                self.pattern("into-ok", m.method.span(), Some(edits));
-            }
-            // `s.iter().position(p).map(|i| (&s[..i], &s[i + 1..]))` → `s.split_once(p)` (1.101)
-            ("map", 1) if let Some(new) = self.split_once_text(m) => {
-                self.pattern("slice-split-once", m.method.span(), Some(vec![self.replace(m, new)]));
-            }
-            // `.filter_map(f).next()` → `.find_map(f)` (1.30)
-            ("next", 0)
-                if let Expr::MethodCall(f) = &*m.receiver
-                    && f.method == "filter_map"
-                    && f.args.len() == 1 =>
-            {
-                let new = format!("find_map({})", self.src_of(&f.args[0]));
-                let edits = self.unless_defining("find_map", tail(self, f.method.span().start(), new));
-                self.pattern("find-map", f.method.span(), edits);
-            }
-            // `.flat_map(|x| x)` → `.flatten()` (1.29)
-            ("flat_map", 1)
-                if let Expr::Closure(c) = &m.args[0]
-                    && let [Pat::Ident(p)] = c.inputs.iter().collect::<Vec<_>>().as_slice()
-                    && is_ident(body_expr(&c.body), &p.ident.to_string()) =>
-            {
-                let edits = self.unless_defining("flatten", tail(self, m.method.span().start(), "flatten()".into()));
-                self.pattern("flat-map-identity", m.method.span(), edits);
-            }
-            // `f.seek(SeekFrom::Current(0))` → `f.stream_position()` (1.51)
-            ("seek", 1)
-                if let Expr::Call(c) = &m.args[0]
-                    && c.args.len() == 1
-                    && is_int(&c.args[0], 0)
-                    && self.resolve_expr_path(&c.func).is_some_and(|f| f == ["std", "io", "SeekFrom", "Current"]) =>
-            {
-                let s = m.span().start();
-                // An async `seek(..).await` may be a trait without `stream_position`.
-                if !self.awaited.contains(&(s.line, s.column)) {
-                    let edits = tail(self, m.method.span().start(), "stream_position()".into());
-                    let edits = self.unless_defining("stream_position", edits);
-                    self.pattern("stream-position", m.method.span(), edits);
-                }
-            }
             // `o.get_or_insert_with(Default::default)` → `o.get_or_insert_default()` (1.83)
             ("get_or_insert_with", 1) if is_default_fn(&m.args[0]) => {
                 let edits = tail(self, m.method.span().start(), "get_or_insert_default()".into());
@@ -450,13 +496,6 @@ impl<'a> Scanner<'a> {
                 let edits = std::iter::once(self.replace(m, new)).chain(import).collect();
                 let edits = self.unless_defining("create_new", edits);
                 self.pattern("file-create-new", m.method.span(), edits);
-            }
-            // `writeln!(io::stderr(), …).unwrap()` → `eprintln!(…)` (1.19)
-            ("unwrap" | "expect", _)
-                if let Expr::Macro(mac) = &*m.receiver
-                    && let Some(new) = self.eprint_text(&mac.mac) =>
-            {
-                self.pattern("eprintln", mac.mac.path.span(), Some(vec![self.replace(m, new)]));
             }
             ("next", 0) => {
                 if let Expr::MethodCall(f) = &*m.receiver
@@ -486,24 +525,6 @@ impl<'a> Scanner<'a> {
                     let edits = tail(self, m.method.span().start(), "flatten()".into());
                     self.pattern("filter-map-identity", m.method.span(), Some(edits));
                 }
-            }
-            // `m.into_iter().map(|(k, _)| k)` → `m.into_keys()` (1.54)
-            ("map", 1)
-                if let Some((into_iter, new)) = into_keys_call(m)
-                    && self.declared_map(&into_iter.receiver) =>
-            {
-                let edits = tail(self, into_iter.method.span().start(), format!("{new}()"));
-                self.pattern("map-into-keys", into_iter.method.span(), Some(edits));
-            }
-            // `CStr::from_bytes_with_nul(b"foo\0").unwrap()` → `c"foo"` (1.77)
-            ("unwrap" | "expect", _)
-                if let Expr::Call(c) = &*m.receiver
-                    && self.c_str_call(c) == Some(false) =>
-            {
-                let s = c.span().start();
-                self.handled.insert((s.line, s.column));
-                let edits = self.c_str_text(&c.args[0]).map(|t| vec![self.replace(m, t)]);
-                self.pattern("c-str-literal", c.func.span(), edits);
             }
             ("map", 1) => {
                 if let Expr::Closure(c) = &m.args[0]

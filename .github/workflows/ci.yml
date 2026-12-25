@@ -19,6 +19,17 @@ jobs:
       - run: cargo test --workspace
       - run: cargo clippy --workspace --all-targets
 
+  # `rust-version = "1.88"` is a promise to downstream users: keep it buildable there.
+  # Only cargo-squint for now: the battery packs' `cargo_metadata` needs 1.91, and
+  # modernize-ecosystem (not published) uses `String::from_utf8_lossy_owned` (1.99).
+  msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.88
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check -p cargo-squint --all-targets
+
   # Markdown formatting (tables aligned, consistent emphasis); fix with `dprint fmt`.
   dprint:
     runs-on: ubuntu-latest

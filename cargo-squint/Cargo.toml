@@ -1,6 +1,6 @@
 [package]
 name = "cargo-squint"
-version = "0.2.1"
+version = "0.2.2"
 description = "A hybrid Rust linter: a fast syntax pass on every file, type checks from a shared rust-analyzer only where a rule needs them; rules are TOML, configured per folder"
 edition.workspace = true
 license.workspace = true

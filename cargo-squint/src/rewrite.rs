@@ -59,16 +59,17 @@ impl<'a> Scanner<'a> {
     pub fn method_patterns(&mut self, m: &syn::ExprMethodCall, name: &str) {
         let from_method =
             |s: &Self, new: String| vec![s.edit(m.method.span().start(), m.span().end(), new)];
+        // `buf[..4].try_into().unwrap()` → `*buf.first_chunk::<4>().unwrap()` (1.77)
+        if matches!(name, "unwrap" | "expect")
+            && let Expr::MethodCall(t) = &*m.receiver
+            && t.method == "try_into"
+            && t.args.is_empty()
+            && is_leading_range(&t.receiver)
+        {
+            self.pattern("first-chunk", t.method.span(), None);
+            return;
+        }
         match (name, m.args.len()) {
-            // `buf[..4].try_into().unwrap()` → `*buf.first_chunk::<4>().unwrap()` (1.77)
-            ("unwrap" | "expect", _)
-                if let Expr::MethodCall(t) = &*m.receiver
-                    && t.method == "try_into"
-                    && t.args.is_empty()
-                    && is_leading_range(&t.receiver) =>
-            {
-                self.pattern("first-chunk", t.method.span(), None);
-            }
             ("map_or", 2) => {
                 let which = match &m.args[0] {
                     Expr::Lit(l) => match &l.lit {
