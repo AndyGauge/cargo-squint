@@ -900,3 +900,71 @@ fn a_bad_msrv_in_squint_is_an_error() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert!(err.contains(".squint") && err.contains("isn't a Rust version"), "{err}");
 }
+
+#[test]
+fn changed_since_keeps_new_lines_and_github_formats_point_at_them() {
+    let repo = std::env::temp_dir().join(format!("cargo-squint-changed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    let krate = repo.join("crates/demo");
+    std::fs::create_dir_all(krate.join("src")).unwrap();
+    std::fs::write(krate.join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n").unwrap();
+    let old = "pub fn old(s: &str) -> &str {\n    s.trim_left()\n}\n";
+    std::fs::write(krate.join("src/lib.rs"), old).unwrap();
+    let git = |args: &[&str]| {
+        let out = Command::new("git").arg("-C").arg(&repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap();
+        assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "base"]);
+    git(&["checkout", "-qb", "feature"]);
+    let new = "\npub fn new(v: Option<u32>) -> u32 {\n    match v {\n        Some(x) => x,\n        None => 0,\n    }\n}\n\npub fn trimmed(s: &str) -> &str {\n    s.trim_left()\n}\n";
+    std::fs::write(krate.join("src/lib.rs"), format!("{old}{new}")).unwrap();
+    let squint = |extra: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_cargo-squint"))
+            .arg("squint")
+            .arg("--manifest-path")
+            .arg(krate.join("Cargo.toml"))
+            .args(["--no-typed", "--changed-since", "main"])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+
+    // The deprecated call on line 2 predates the branch: only the new lines are reported,
+    // and they decide `--fail-on`.
+    let v: Value = serde_json::from_slice(&squint(&["--format", "json"]).stdout).unwrap();
+    let lines: Vec<(String, u64)> = v["packages"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["rule"].as_str().unwrap().to_owned(), f["line"].as_u64().unwrap()))
+        .collect();
+    assert_eq!(lines, [("walk/match-unwrap-or".to_owned(), 6), ("rusty/trim_left".to_owned(), 13)]);
+    assert_eq!(squint(&["--fail-on", "warn"]).status.code(), Some(2));
+
+    // Review comments: paths from the repository root, suggestions over whole lines.
+    let out = squint(&["--format", "github-review"]);
+    let review: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let comments = review["comments"].as_array().unwrap();
+    assert_eq!(comments.len(), 2, "{review:#}");
+    assert!(comments.iter().all(|c| c["path"] == "crates/demo/src/lib.rs"));
+    assert_eq!((comments[0]["start_line"].as_u64(), comments[0]["line"].as_u64()), (Some(6), Some(9)));
+    assert!(comments[0]["body"].as_str().unwrap().ends_with("```suggestion\n    v.unwrap_or(0)\n```"), "{review:#}");
+    assert_eq!(comments[1]["line"], 13);
+    assert!(comments[1]["body"].as_str().unwrap().contains("s.trim_start()"));
+
+    let out = squint(&["--format", "github"]);
+    let annotations = String::from_utf8(out.stdout).unwrap();
+    assert!(annotations.lines().any(|l| l.starts_with("::warning file=crates/demo/src/lib.rs,line=13,")), "{annotations}");
+    assert_eq!(annotations.lines().count(), 2, "{annotations}");
+
+    // Review comments only land on diff lines, so the review needs a ref.
+    let out = Command::new(env!("CARGO_BIN_EXE_cargo-squint"))
+        .args(["squint", "--no-typed", "--format", "github-review", "--manifest-path"])
+        .arg(krate.join("Cargo.toml"))
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--changed-since"));
+    let _ = std::fs::remove_dir_all(&repo);
+}

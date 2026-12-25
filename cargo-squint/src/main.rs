@@ -2,6 +2,7 @@ mod agent;
 mod config;
 mod ecosystem;
 mod fix;
+mod github;
 mod legacy;
 mod project;
 mod remote;
@@ -136,6 +137,10 @@ struct Args {
     /// Hide findings below this level (`warn` hides opinions)
     #[arg(long, value_enum, default_value_t = Level::Suggest, value_name = "LEVEL")]
     min_level: Level,
+    /// Only report findings on lines changed since the merge base with REF (a branch,
+    /// tag or commit), uncommitted changes included. Narrows `--fail-on` and fixes too
+    #[arg(long, value_name = "REF")]
+    changed_since: Option<String>,
     /// Exit with status 2 if any finding is at or above this level (CI: `--fail-on warn`)
     #[arg(long, value_enum, default_value_t = Level::Deny, value_name = "LEVEL")]
     fail_on: Level,
@@ -163,6 +168,11 @@ enum Format {
     /// Grouped by upgrade plan and category
     Plans,
     Json,
+    /// GitHub Actions annotations (workflow commands)
+    Github,
+    /// A pull request review with suggestion blocks, for
+    /// `gh api repos/OWNER/REPO/pulls/N/reviews --input -` (needs --changed-since)
+    GithubReview,
 }
 
 fn main() -> ExitCode {
@@ -232,6 +242,13 @@ fn run(args: Args, auto_typed: bool) -> Result<ExitCode> {
         rules.retain(|r| r.id.contains(text.as_str()) || r.plan.as_deref().is_some_and(|p| p.contains(text.as_str())));
     }
 
+    let changes = match &args.changed_since {
+        Some(rev) => Some(github::Changes::since(&ws.root, rev)?),
+        None if matches!(args.format, Format::GithubReview) => {
+            anyhow::bail!("--format github-review needs --changed-since REF: GitHub only takes review comments on lines in the diff")
+        }
+        None => None,
+    };
     let rustc = project::rustc_version();
     let eco = ecosystem::load(args.ecosystem.as_deref())?;
     let typed = if args.typed {
@@ -266,7 +283,7 @@ fn run(args: Args, auto_typed: bool) -> Result<ExitCode> {
             .map(|p| scan::analyze(p, &cx))
             .collect::<Result<Vec<_>>>()?;
         for r in &mut reports {
-            r.findings.retain(|f| f.level >= args.min_level);
+            r.findings.retain(|f| f.level >= args.min_level && changes.as_ref().is_none_or(|c| c.touches(&ws.root, f)));
         }
         if let Some(resolver) = &typed {
             resolve::refine(&mut reports, &ws.root, resolver);
@@ -324,6 +341,8 @@ fn run(args: Args, auto_typed: bool) -> Result<ExitCode> {
             };
             report::json(&reports, &unanalyzed, typed)
         }
+        Format::Github => github::annotations(&reports, &ws.root),
+        Format::GithubReview => github::review(&reports, &ws.root, changes.as_ref().expect("checked above")),
     }
     let failed = reports.iter().flat_map(|r| &r.findings).any(|f| args.fail_on != Level::Off && f.level >= args.fail_on);
     Ok(if failed { ExitCode::from(2) } else { ExitCode::SUCCESS })

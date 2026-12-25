@@ -30,6 +30,7 @@ modernize/                              # workspace root
     src/agent.rs                        # `cargo squint daemon` (start/status) and `cargo squint hook` (PostToolUse)
     src/fix.rs                          # apply fixes in passes, cargo check verification, revert
     src/report.rs                       # human / plans / json output, --explain
+    src/github.rs                       # --changed-since (git diff), --format github / github-review
     rules/*.toml                        # built-in rule packs (std, rand, ring, chrono, upgrades, deprecated, edition, rusty, walk, maintenance, ecosystem, features)
     tests/cli.rs                        # CLI integration tests
     tests/fixtures/                     # legacy/modern fixture pairs for rule validation

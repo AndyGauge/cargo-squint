@@ -4,6 +4,12 @@ All notable changes to `cargo-squint` are recorded here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- `--changed-since REF`: only findings on lines changed since the merge base with `REF` (uncommitted changes included). It narrows `--fail-on` and fixes too, so a pull request answers for what it touched.
+- `--format github`: GitHub Actions annotations (workflow commands). No token needed, so they work for pull requests from forks.
+- `--format github-review`: a pull request review for `gh api …/pulls/N/reviews --input -`, one comment per finding, with a `suggestion` block when the rewrite's lines are all in the diff. Needs `--changed-since`.
+
 ## [0.2.2] - 2026-12-24
 
 ### Added
