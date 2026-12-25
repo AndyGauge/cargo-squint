@@ -6,6 +6,13 @@ All notable changes to `cargo-squint` are recorded here. The format follows [Kee
 
 ### Added
 
+- Rust 1.101:
+  - `walk/into-ok`: `match r { Ok(v) => v, Err(e) => match e {} }` and `r.unwrap_or_else(|e| match e {})` → `r.into_ok()`, and the mirror → `into_err()`. Dangerous fix: `into_ok` takes `Infallible`, not your own empty enum, and syntax can't tell them apart.
+  - `walk/slice-split-once`: `s.iter().position(p).map(|i| (&s[..i], &s[i + 1..]))` → `s.split_once(p)`, and `rposition` → `rsplit_once`. Safe fix.
+  - `std/unwrap-infallible` and `std/unwrap-infallible-dep`: the `unwrap-infallible` crate's `unwrap_infallible()` → `into_ok()`.
+  - `std/vec-from-elem`: `std::vec::from_elem(x, n)`, deprecated in 1.101 → `vec![x; n]`.
+  - A `Walk: Rust 1.100–1.109` band.
+
 - Detectors for one-call replacements, by release. None of the fixes apply inside a function named like the replacement (`fn flatten(..) { ..flat_map(|n| n) }`), which is how the replacement is often defined, and where the fix would call itself.
   - `walk/flat-map-identity`: `.flat_map(|x| x)` → `.flatten()` (1.29). Safe fix.
   - `walk/eprintln`: `writeln!(io::stderr(), …).unwrap()` → `eprintln!(…)` (1.19), and `write!` → `eprint!`, `io::stdout()` → `println!`/`print!`. Safe fix for the `unwrap`/`expect` forms, which panic either way; `let _ = writeln!(…)` is left alone.
@@ -42,6 +49,10 @@ All notable changes to `cargo-squint` are recorded here. The format follows [Kee
 - `std/cstr-macro` and `std/cstr-dep`: the `cstr` crate's `cstr!(foo)` → `c"foo"` (1.77, edition 2021).
 - `walk/pin-mut-futures`: `futures::pin_mut!` and `tokio::pin!` → `std::pin::pin!` (1.68). Only `pin-utils` was covered before.
 - `deprecated/cargo-clippy-feature`: Clippy stopped setting `feature = "cargo-clippy"` in 1.83, so `cfg_attr(feature = "cargo-clippy", allow(…))` no longer does anything.
+
+### Changed
+
+- Feature-gate data is regenerated from the 1.102 beta: `#![feature(optimize_attribute)]`, `slice_split_once`, `unwrap_infallible`, `cstr_display` and the rest of 1.101's are flagged as stable, and 1.102's (`int_from_ascii`, `float_bits_const`, `titlecase`, …) as on beta.
 
 ### Fixed
 

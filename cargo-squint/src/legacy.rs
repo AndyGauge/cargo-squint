@@ -313,6 +313,33 @@ impl<'a> Scanner<'a> {
         Some(format!("{stream}print{line}!({rest})"))
     }
 
+    /// `s.iter().position(p).map(|i| (&s[..i], &s[i + 1..]))` → `s.split_once(p)`, and
+    /// `rposition` → `rsplit_once`.
+    fn split_once_text(&self, m: &syn::ExprMethodCall) -> Option<String> {
+        let Expr::MethodCall(pos) = &*m.receiver else { return None };
+        let Expr::MethodCall(iter) = &*pos.receiver else { return None };
+        let method = match pos.method.to_string().as_str() {
+            "position" => "split_once",
+            "rposition" => "rsplit_once",
+            _ => return None,
+        };
+        if iter.method != "iter" || !iter.args.is_empty() || pos.args.len() != 1 {
+            return None;
+        }
+        let Expr::Closure(c) = &m.args[0] else { return None };
+        let [Pat::Ident(i)] = c.inputs.iter().collect::<Vec<_>>()[..] else { return None };
+        let Expr::Tuple(t) = body_expr(&c.body) else { return None };
+        let [head, rest] = t.elems.iter().collect::<Vec<_>>()[..] else { return None };
+        let s = tokens(&iter.receiver);
+        let i = i.ident.to_string();
+        let slice = |e: &Expr, want: &str| {
+            matches!(e, Expr::Reference(r) if r.mutability.is_none()
+                && matches!(&*r.expr, Expr::Index(x) if tokens(&x.expr) == s && tokens(&x.index).replace(' ', "") == want))
+        };
+        (slice(head, &format!("..{i}")) && slice(rest, &format!("{i}+1..")))
+            .then(|| format!("{}.{method}({})", self.paren_if_loose(&iter.receiver), self.src_of(&pos.args[0])))
+    }
+
     /// No fix inside a function named like the replacement: that's how the replacement is
     /// often defined (`fn flatten(..) { ..flat_map(|n| n) }`), and the fix would call itself.
     fn unless_defining(&self, replacement: &str, edits: Vec<Edit>) -> Option<Vec<Edit>> {
@@ -363,6 +390,19 @@ impl<'a> Scanner<'a> {
     pub fn legacy_method(&mut self, m: &syn::ExprMethodCall, name: &str) {
         let tail = |s: &Self, from: LineColumn, new: String| vec![s.edit(from, m.span().end(), new)];
         match (name, m.args.len()) {
+            // `r.unwrap_or_else(|e| match e {})` → `r.into_ok()` (1.101)
+            ("unwrap_or_else", 1)
+                if let Expr::Closure(c) = &m.args[0]
+                    && let [Pat::Ident(e)] = c.inputs.iter().collect::<Vec<_>>().as_slice()
+                    && is_empty_match(body_expr(&c.body), &e.ident.to_string()) =>
+            {
+                let edits = tail(self, m.method.span().start(), "into_ok()".into());
+                self.pattern("into-ok", m.method.span(), Some(edits));
+            }
+            // `s.iter().position(p).map(|i| (&s[..i], &s[i + 1..]))` → `s.split_once(p)` (1.101)
+            ("map", 1) if let Some(new) = self.split_once_text(m) => {
+                self.pattern("slice-split-once", m.method.span(), Some(vec![self.replace(m, new)]));
+            }
             // `.filter_map(f).next()` → `.find_map(f)` (1.30)
             ("next", 0)
                 if let Expr::MethodCall(f) = &*m.receiver
@@ -868,6 +908,21 @@ impl<'a> Scanner<'a> {
     }
 
     pub fn legacy_match(&mut self, m: &syn::ExprMatch) {
+        // `Ok(v) => v, Err(e) => match e {}` → `.into_ok()`, and the mirror → `.into_err()` (1.101).
+        // The empty arm often carries `#[allow(unused)]`; it goes with the arm.
+        if let [a, b] = m.arms.as_slice() {
+            for (keep, never, ctor, method) in [(a, b, "Ok", "into_ok"), (b, a, "Ok", "into_ok"), (a, b, "Err", "into_err"), (b, a, "Err", "into_err")] {
+                let other = if ctor == "Ok" { "Err" } else { "Ok" };
+                if is_ctor(&keep.pat, ctor) && is_never_arm(never, other) {
+                    let unit = matches!(&keep.pat, Pat::TupleStruct(ts) if matches!(&ts.elems[0], Pat::Tuple(t) if t.elems.is_empty()))
+                        && matches!(body_expr(&keep.body), Expr::Tuple(t) if t.elems.is_empty());
+                    let edits = (unit || yields_ctor_binding(keep, ctor))
+                        .then(|| vec![self.replace(m, format!("{}.{method}()", self.paren_if_loose(&m.expr)))]);
+                    self.pattern("into-ok", m.match_token.span, edits);
+                    return;
+                }
+            }
+        }
         if m.arms.len() != 2 || m.arms.iter().any(|a| !a.attrs.is_empty()) {
             return;
         }
@@ -1449,6 +1504,18 @@ fn into_keys_call(m: &syn::ExprMethodCall) -> Option<(&syn::ExprMethodCall, &'st
     } else {
         None
     }
+}
+
+/// `match e {}` on the variable `e`.
+fn is_empty_match(e: &Expr, var: &str) -> bool {
+    matches!(e, Expr::Match(m) if m.arms.is_empty() && is_ident(&m.expr, var))
+}
+
+/// `Err(e) => match e {}` (for `ctor = "Err"`): an arm that can't be reached.
+fn is_never_arm(arm: &syn::Arm, ctor: &str) -> bool {
+    let Pat::TupleStruct(ts) = &arm.pat else { return false };
+    let [Pat::Ident(e)] = ts.elems.iter().collect::<Vec<_>>()[..] else { return false };
+    ts.path.is_ident(ctor) && is_empty_match(body_expr(&arm.body), &e.ident.to_string())
 }
 
 /// `2`, `2.0`, `2f64`, `2.0_f32`.

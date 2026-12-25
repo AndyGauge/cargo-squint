@@ -1064,3 +1064,39 @@ docs = "https://github.com/rust-lang/rust/pull/138632"
 before = "#[cfg(any())]"
 after = "#[cfg(false)]"
 source = "Rust 1.88 release notes: \"Stabilize `#![feature(cfg_boolean_literals)]`\""
+
+[[rule]]
+id = "walk/into-ok"
+fix = "dangerous"
+kind = "pattern"
+pattern = "into-ok"
+owner = ["core::result::Result"]
+category = "rusty"
+plan = "Walk: Rust 1.100–1.109"
+since_rust = "1.101"
+message = "`match r { Ok(v) => v, Err(e) => match e {} }` and `r.unwrap_or_else(|e| match e {})` are `r.into_ok()` (1.101), and the mirror is `into_err()`. They take `Infallible`; for your own empty enum, write `let Ok(v) = r;` (1.82). The fix needs `--dangerous`, since syntax can't tell the two apart."
+docs = "https://doc.rust-lang.org/std/result/enum.Result.html#method.into_ok"
+[[rule.examples]]
+before = """
+match self.try_for_each(|ptr| { f(ptr); Ok::<_, Infallible>(()) }) {
+    Ok(()) => (),
+    #[allow(unused)]
+    Err(infallible) => match infallible {},
+}"""
+after = "self.try_for_each(|ptr| { f(ptr); Ok::<_, Infallible>(()) }).into_ok()"
+source = "h2 0.4.21, src/proto/streams/store.rs:134"
+
+[[rule]]
+id = "walk/slice-split-once"
+fix = "safe"
+kind = "pattern"
+pattern = "slice-split-once"
+category = "rusty"
+plan = "Walk: Rust 1.100–1.109"
+since_rust = "1.101"
+message = "`s.iter().position(p).map(|i| (&s[..i], &s[i + 1..]))` is `s.split_once(p)` (1.101), and `rposition` is `rsplit_once`."
+docs = "https://doc.rust-lang.org/std/primitive.slice.html#method.split_once"
+[[rule.examples]]
+before = "bytes.iter().position(|b| *b == separator).map(|i| (&bytes[..i], &bytes[i + 1..]))"
+after = "bytes.split_once(|b| *b == separator)"
+source = "dirs-sys-next 0.1.2, src/xdg_user_dirs.rs:99"
