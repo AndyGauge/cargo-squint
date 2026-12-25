@@ -506,6 +506,30 @@ message = "`itoa` is replaced by `{integer}::format_into` with `core::fmt::NumBu
 docs = "https://doc.rust-lang.org/std/fmt/struct.NumBuffer.html"
 
 [[rule]]
+id = "std/cstr-macro"
+kind = "macro"
+category = "std"
+plan = "Now in std"
+crate = "cstr"
+names = ["cstr"]
+since_rust = "1.77"
+min_edition = 2021
+message = "`cstr!(\"foo\")` is the C-string literal `c\"foo\"` (Rust 1.77, edition 2021)."
+suggestion = "c\"foo\""
+docs = "https://doc.rust-lang.org/reference/tokens.html#c-string-and-raw-c-string-literals"
+
+[[rule]]
+id = "std/cstr-dep"
+kind = "dependency"
+category = "std"
+plan = "Now in std"
+crate = "cstr"
+since_rust = "1.77"
+min_edition = 2021
+message = "`cstr` is replaced by C-string literals, `c\"foo\"` (Rust 1.77, edition 2021). Drop it once the `cstr!` calls are gone."
+docs = "https://doc.rust-lang.org/reference/tokens.html#c-string-and-raw-c-string-literals"
+
+[[rule]]
 id = "std/core-error"
 kind = "pattern"
 pattern = "cfg-std-error-impl"

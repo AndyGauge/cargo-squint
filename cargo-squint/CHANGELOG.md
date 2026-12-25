@@ -17,8 +17,14 @@ All notable changes to `cargo-squint` are recorded here. The format follows [Kee
   - `rusty/map-or-default`: `map_or(Default::default(), f)` / `map_or_else(String::new, f)` → `map_or_default(f)` (1.98).
   - `walk/manual-strip`: `if s.starts_with(p) { &s[p.len()..] }` → `strip_prefix` (1.45), and `ends_with` → `strip_suffix`. Suggestion only.
   - `walk/slice-fill`: `for x in s.iter_mut() { *x = 0; }` → `s.fill(0)` (1.50), for a literal, `None` or constant. Commented loops get no fix.
+  - `walk/question-mark`: `match o { Some(x) => x, None => return None }` and `if let Some(x) = o { x } else { return None }` → `o?` (1.22), and `Ok(x) => x, Err(e) => return Err(e)` (also `e.into()`, `From::from(e)`) → `r?` (1.13). Safe fix; skipped in `const fn`s and `const` initializers, where `?` isn't allowed. No fix for a `match` with comments in it, a borrowed scrutinee, or the `Result` form inside a closure, where `?` would leave the error type to inference.
+  - `walk/fs-read-write`: `File::open(p)?` + `read_to_string`/`read_to_end` into a new buffer → `fs::read_to_string(p)?` / `fs::read(p)?`, and `File::create(p)?.write_all(b)?` → `fs::write(p, b)?` (1.26). Safe fix when both calls handle errors the same way. `walk/io-read-to-string` leaves these to it.
+  - `walk/ip-constants`: `Ipv4Addr::new(127, 0, 0, 1)` → `Ipv4Addr::LOCALHOST`, and `UNSPECIFIED`, `BROADCAST`, `Ipv6Addr::LOCALHOST`/`UNSPECIFIED` (1.30). Safe fix.
+  - `walk/map-into-keys`: `m.into_iter().map(|(k, _)| k)` → `m.into_keys()`, and `into_values()` (1.54), when the file declares `m` as a map, since a `Vec` of pairs reads the same.
+  - `walk/c-str-literal`: `CStr::from_bytes_with_nul(b"foo\0").unwrap()` and `unsafe { CStr::from_bytes_with_nul_unchecked(b"foo\0") }` → `c"foo"` (1.77, edition 2021). Safe fix.
 - A `Walk: Rust 1.90–1.99` band.
 - Rules for crates std replaced in Rust 1.85–1.98: futures' `noop_waker`/`noop_waker_ref` → `Waker::noop()` (1.85, with a fix), `dirs::home_dir`/`home::home_dir` → `std::env::home_dir` (1.87), `fs2`/`fs4` file locking → `File::lock` (1.89), `cfg_if!` → `cfg_select!` (1.95), the `assert_matches` crate → std's `assert_matches!` (1.96), and `itoa::Buffer` → `NumBuffer` (1.98), with dependency rules for `cfg-if`, `assert_matches`, `fs2` and `itoa`.
+- `std/cstr-macro` and `std/cstr-dep`: the `cstr` crate's `cstr!(foo)` → `c"foo"` (1.77, edition 2021).
 - `walk/pin-mut-futures`: `futures::pin_mut!` and `tokio::pin!` → `std::pin::pin!` (1.68). Only `pin-utils` was covered before.
 - `deprecated/cargo-clippy-feature`: Clippy stopped setting `feature = "cargo-clippy"` in 1.83, so `cfg_attr(feature = "cargo-clippy", allow(…))` no longer does anything.
 

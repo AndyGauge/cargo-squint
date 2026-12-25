@@ -788,3 +788,83 @@ docs = "https://doc.rust-lang.org/std/primitive.slice.html#method.fill"
 before = "for slot in table.iter_mut() { *slot = None; }"
 after = "table.fill(None);"
 
+
+[[rule]]
+id = "walk/question-mark"
+fix = "safe"
+kind = "pattern"
+pattern = "question-mark"
+category = "rusty"
+plan = "Walk: Rust 1.0–1.29"
+since_rust = "1.22"
+message = "A `match` that unwraps `Some`/`Ok` and returns `None`/`Err(e)` is the `?` operator (1.13 for `Result`, 1.22 for `Option`)."
+docs = "https://doc.rust-lang.org/reference/expressions/operator-expr.html#the-question-mark-operator"
+[[rule.examples]]
+before = "let v = match map.get(k) { Some(v) => v, None => return None };"
+after = "let v = map.get(k)?;"
+source = "Rust 1.22 release notes: \"`Option<T>` now impls `Try`\""
+
+[[rule]]
+id = "walk/fs-read-write"
+fix = "safe"
+kind = "pattern"
+pattern = "fs-read-write"
+category = "rusty"
+plan = "Walk: Rust 1.0–1.29"
+since_rust = "1.26"
+message = "`fs::read_to_string`, `fs::read` and `fs::write` (1.26) open the file, size the buffer, and read or write it in one call. The fix applies to `File::create(p)?.write_all(b)?`, and to reads when the buffer is then returned."
+docs = "https://doc.rust-lang.org/std/fs/fn.read_to_string.html"
+[[rule.examples]]
+before = """
+let mut s = String::new();
+File::open(path)?.read_to_string(&mut s)?;
+Ok(s)"""
+after = "Ok(std::fs::read_to_string(path)?)"
+source = "Rust 1.26 release notes: `fs::read_to_string`, `fs::read`, `fs::write` stabilized"
+
+[[rule]]
+id = "walk/ip-constants"
+fix = "safe"
+kind = "pattern"
+pattern = "ip-constants"
+category = "rusty"
+plan = "Walk: Rust 1.30–1.49"
+since_rust = "1.30"
+message = "`Ipv4Addr::LOCALHOST`, `UNSPECIFIED` and `BROADCAST`, and `Ipv6Addr::LOCALHOST` and `UNSPECIFIED`, name these addresses (1.30)."
+docs = "https://doc.rust-lang.org/std/net/struct.Ipv4Addr.html#associatedconstant.LOCALHOST"
+[[rule.examples]]
+before = "let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 1)), port);"
+after = "let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);"
+source = "Rust 1.30 release notes: `Ipv4Addr::LOCALHOST` stabilized"
+
+[[rule]]
+id = "walk/map-into-keys"
+fix = "dangerous"
+kind = "pattern"
+pattern = "map-into-keys"
+owner = ["std::collections::HashMap", "std::collections::BTreeMap"]
+category = "rusty"
+plan = "Walk: Rust 1.50–1.59"
+since_rust = "1.54"
+message = "`map.into_iter().map(|(k, _)| k)` is `map.into_keys()`, and `|(_, v)| v` is `into_values()` (1.54). A `Vec` of pairs has neither, so the fix needs `--dangerous`."
+docs = "https://doc.rust-lang.org/std/collections/struct.HashMap.html#method.into_keys"
+[[rule.examples]]
+before = "let names: Vec<String> = by_name.into_iter().map(|(name, _)| name).collect();"
+after = "let names: Vec<String> = by_name.into_keys().collect();"
+source = "Rust 1.54 release notes: `HashMap::into_keys`, `BTreeMap::into_values` stabilized"
+
+[[rule]]
+id = "walk/c-str-literal"
+fix = "safe"
+kind = "pattern"
+pattern = "c-str-literal"
+category = "rusty"
+plan = "Walk: Rust 1.70–1.79"
+since_rust = "1.77"
+min_edition = 2021
+message = "A `&CStr` from a byte-string constant is a C-string literal, `c\"foo\"` (1.77, edition 2021): no runtime check, no `unsafe`, no trailing `\\0`."
+docs = "https://doc.rust-lang.org/reference/tokens.html#c-string-and-raw-c-string-literals"
+[[rule.examples]]
+before = "let name = CStr::from_bytes_with_nul(b\"utimensat\\0\").unwrap();"
+after = "let name = c\"utimensat\";"
+source = "Rust 1.77 release notes: \"Stabilize C-string literals\""

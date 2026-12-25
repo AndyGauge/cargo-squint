@@ -215,8 +215,8 @@ fn fix_applies_only_safe_rewrites() {
         assert!(src.contains(modern), "missing {modern:?} in\n{src}");
     }
     assert!(!src.contains("impl Default for ClickState"));
-    // `None => return None` is `?`; `let … else` would be a step back.
-    assert!(src.contains("None => return None,"), "{src}");
+    // `None => return None` is `?`, not `let … else`.
+    assert!(src.contains("let x = v.get(1)?;"), "{src}");
     // Dangerous rewrites are left for --dangerous.
     assert!(src.contains("binary.map_or(false, |b| b)"), "{src}");
     assert!(src.contains("COUNT.with(|c| c.set(c.get() + 1))"));
@@ -363,7 +363,7 @@ fn crates_std_replaced_in_1_81_to_1_98_are_found_where_the_fixture_expects() {
         .map(|f| f["rule"].as_str().unwrap())
         .collect();
     manifest.sort();
-    assert_eq!(manifest, ["std/assert_matches-dep", "std/cfg-if-dep", "std/fs2-dep", "std/itoa-dep"]);
+    assert_eq!(manifest, ["std/assert_matches-dep", "std/cfg-if-dep", "std/cstr-dep", "std/fs2-dep", "std/itoa-dep"]);
 }
 
 #[test]
@@ -451,6 +451,58 @@ fn cell_local_key_map_or_strip_and_fill_detectors_fire_and_their_fixes_compile()
 }
 
 #[test]
+fn question_mark_fs_ip_keys_and_c_str_detectors_fire_and_their_fixes_compile() {
+    let rules = [
+        "walk/question-mark", "walk/fs-read-write", "walk/io-read-to-string", "walk/ip-constants",
+        "walk/map-into-keys", "walk/c-str-literal",
+    ];
+    let v = run_json(&fixture("try-fs-net/Cargo.toml"), &["--fail-on", "off"]);
+    let mut found: Vec<(usize, String)> = v["packages"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| rules.contains(&f["rule"].as_str().unwrap()))
+        .map(|f| (f["line"].as_u64().unwrap() as usize, f["rule"].as_str().unwrap().to_owned()))
+        .collect();
+    found.sort();
+    assert_eq!(found, expected_findings(&fixture("try-fs-net/src/main.rs")));
+
+    let dir = copy_fixture("try-fs-net");
+    let out = modernize(&dir, &["--dangerous", "--allow-no-vcs"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("Reverted"), "{stderr}");
+    let src = read(&dir, "src/main.rs");
+    for want in [
+        "let x = v.first()?;",
+        "let y = v.get(1)?;",
+        "let z = v.last()?;",
+        "None => return None,", // the commented `match` and `match &opt` keep theirs
+        "let f = File::open(path)?;",
+        "let meta = f.metadata()?;",
+        "Err(e) => return Err(e),", // in a closure, `?` would leave the error type to inference
+        "Ok(std::fs::read_to_string(path)?)",
+        "std::fs::read(path).unwrap()",
+        "let mut s = std::fs::read_to_string(path)?;", // pushed to after: keeps `mut`
+        "let data = std::fs::read_to_string(path).unwrap();",
+        "std::fs::write(path, bytes)?;",
+        "w.write_all(bytes)?;",
+        "IpAddr::V4(Ipv4Addr::LOCALHOST)",
+        "IpAddr::V4(Ipv4Addr::UNSPECIFIED)",
+        "IpAddr::V4(std::net::Ipv4Addr::BROADCAST)",
+        "IpAddr::V6(Ipv6Addr::LOCALHOST)",
+        "Ipv4Addr::new(10, 0, 0, 1)",
+        "by_name.into_keys().collect()",
+        "by_id.into_values().collect()",
+        "let a = c\"utimensat\";",
+        "let b = c\"\\xffname\";",
+        "let c = c\"lib.so\";",
+        "CStr::from_bytes_with_nul(b\"ok\\0\")?",
+    ] {
+        assert!(src.contains(want), "missing `{want}` in:\n{src}");
+    }
+}
+
+#[test]
 fn walk_old_idioms_are_found_and_rewritten_to_code_that_compiles() {
     let v = run_json(&fixture("walk-old/Cargo.toml"), &["--fail-on", "off", "--only", "Walk"]);
     let found = findings(&v);
@@ -462,7 +514,7 @@ fn walk_old_idioms_are_found_and_rewritten_to_code_that_compiles() {
         "walk/filter-map-identity", "walk/and-then-some", "walk/impl-lifetime-elision",
         "walk/rem-euclid", "walk/clamp", "walk/bool-then", "walk/duration-zero", "walk/repeat-n",
         "walk/total-cmp", "walk/error-description-impl", "walk/error-cause-impl",
-        "walk/range-contains", "walk/io-read-to-string", "walk/first-chunk",
+        "walk/range-contains", "walk/io-read-to-string", "walk/first-chunk", "walk/fs-read-write",
     ] {
         assert!(found.iter().any(|(r, _, _)| r == rule), "missing {rule}: {found:#?}");
     }
@@ -480,7 +532,7 @@ fn walk_old_idioms_are_found_and_rewritten_to_code_that_compiles() {
         ".then(|| idx)", "Duration::ZERO", "repeat_n(0u8, 3)", "idx.clamp(0, 10)", "Token<'_>",
         "(b'0'..=b'9').contains(&c)", "(1..LIMIT).contains(&n)", "!(-5..=5).contains(&x)", "(0..10).contains(&n)",
         "Ok(std::io::read_to_string(&mut self.file)?)",
-        "std::io::read_to_string(std::fs::File::open(path).unwrap()).expect(\"readable\")",
+        "std::fs::read_to_string(path).expect(\"readable\")",
     ] {
         assert!(src.contains(want), "missing `{want}` in:\n{src}");
     }

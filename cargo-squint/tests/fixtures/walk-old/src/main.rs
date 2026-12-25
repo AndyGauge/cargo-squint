@@ -116,7 +116,7 @@ impl Reader {
 
 fn read_config(path: &str) -> String {
     let mut s = String::new();
-    std::fs::File::open(path).unwrap().read_to_string(&mut s).expect("readable");
+    std::fs::File::open(path).expect("readable").read_to_string(&mut s).expect("readable");
     s
 }
 

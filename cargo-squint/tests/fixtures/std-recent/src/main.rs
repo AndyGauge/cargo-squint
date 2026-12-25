@@ -56,6 +56,7 @@ fn main() {
     f.lock_exclusive().unwrap(); // expect: std/fs2-lock
     let mut buf = itoa::Buffer::new(); // expect: std/itoa
     let _s = buf.format(42);
+    let _name = cstr::cstr!(hello); // expect: std/cstr-macro
     assert_matches!(Some(3), Some(1..=3)); // expect: std/assert_matches
     assert!(matches!(os(), "unix" | "other"), "unknown os"); // expect: walk/assert-matches
     debug_assert!(matches!(Some(1), Some(_))); // expect: walk/assert-matches
